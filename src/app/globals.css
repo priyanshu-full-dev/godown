@@ -1,26 +1,333 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg-primary: #040409;
+  --bg-secondary: #0c0c16;
+  --bg-tertiary: #141425;
+  
+  --glass-bg: rgba(22, 22, 38, 0.45);
+  --glass-bg-hover: rgba(32, 32, 54, 0.55);
+  --glass-bg-active: rgba(42, 42, 70, 0.65);
+  --glass-border: rgba(255, 255, 255, 0.08);
+  --glass-border-hover: rgba(255, 255, 255, 0.15);
+
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-muted: #64748b;
+  
+  --glow-orb-opacity: 0.22;
+  --glow-orb-blend: screen;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+html[data-theme='light'] {
+  --bg-primary: #f8fafc;
+  --bg-secondary: #ffffff;
+  --bg-tertiary: #e2e8f0;
+  
+  --glass-bg: rgba(255, 255, 255, 0.7);
+  --glass-bg-hover: rgba(255, 255, 255, 0.85);
+  --glass-bg-active: rgba(255, 255, 255, 0.95);
+  --glass-border: rgba(15, 23, 42, 0.09);
+  --glass-border-hover: rgba(15, 23, 42, 0.16);
+
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  
+  --glow-orb-opacity: 0.08;
+  --glow-orb-blend: multiply;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@theme {
+  /* Fonts */
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  /* Custom Color Palette overrides */
+  --color-bg-primary: var(--bg-primary);
+  --color-bg-secondary: var(--bg-secondary);
+  --color-bg-tertiary: var(--bg-tertiary);
+  
+  --color-glass-bg: var(--glass-bg);
+  --color-glass-bg-hover: var(--glass-bg-hover);
+  --color-glass-bg-active: var(--glass-bg-active);
+  --color-glass-border: var(--glass-border);
+  --color-glass-border-hover: var(--glass-border-hover);
+
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+
+  --color-accent-cyan: #06b6d4;
+  --color-accent-cyan-hover: #22d3ee;
+  --color-accent-cyan-glow: rgba(6, 182, 212, 0.25);
+  
+  --color-accent-purple: #a855f7;
+  --color-accent-purple-hover: #c084fc;
+  --color-accent-purple-glow: rgba(168, 85, 247, 0.25);
+  
+  --color-accent-emerald: #10b981;
+  --color-accent-emerald-hover: #34d399;
+  --color-accent-emerald-glow: rgba(16, 185, 129, 0.25);
+  
+  --color-accent-rose: #f43f5e;
+  --color-accent-rose-hover: #fb7185;
+  --color-accent-rose-glow: rgba(244, 63, 94, 0.25);
+  
+  --color-accent-amber: #f59e0b;
+  --color-accent-amber-hover: #fbbf24;
+  --color-accent-amber-glow: rgba(245, 158, 11, 0.25);
+}
+
+/* Reset / HTML rules */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100%;
+  min-height: 100dvh;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+/* Glow Background Orbs */
+.glow-bg {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  overflow: hidden;
+  background-color: var(--bg-primary);
+  pointer-events: none;
+  transition: background-color 0.2s ease;
+}
+
+.glow-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(100px);
+  opacity: var(--glow-orb-opacity);
+  mix-blend-mode: var(--glow-orb-blend);
+  transition: opacity 0.2s ease;
+}
+
+.orb-1 {
+  top: -10%;
+  right: -5%;
+  width: 50vw;
+  height: 50vw;
+  background: radial-gradient(circle, var(--color-accent-purple) 0%, transparent 80%);
+  animation: floatOrb 25s ease-in-out infinite alternate;
+}
+
+.orb-2 {
+  bottom: -15%;
+  left: -5%;
+  width: 60vw;
+  height: 60vw;
+  background: radial-gradient(circle, var(--color-accent-cyan) 0%, transparent 80%);
+  animation: floatOrb 30s ease-in-out infinite alternate-reverse;
+}
+
+.orb-3 {
+  top: 40%;
+  left: 30%;
+  width: 40vw;
+  height: 40vw;
+  background: radial-gradient(circle, var(--color-accent-emerald) 0%, transparent 80%);
+  animation: floatOrb 35s ease-in-out infinite alternate;
+  opacity: 0.12;
+}
+
+@keyframes floatOrb {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(4%, 5%) scale(1.1); }
+  100% { transform: translate(-3%, -4%) scale(0.9); }
+}
+
+/* Custom Glassmorphism components for clean markup */
+.glass-panel {
+  background: var(--color-glass-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--color-glass-border);
+  border-radius: 16px;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.4), inset 0 1px 1px rgba(255, 255, 255, 0.05);
+  transition: border-color 0.25s ease, background-color 0.25s ease;
+}
+
+.glass-panel:hover {
+  border-color: var(--color-glass-border-hover);
+  background: var(--color-glass-bg-hover);
+}
+
+.glass-input {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--color-glass-border);
+  border-radius: 8px;
+  padding-top: 0.6rem;
+  padding-bottom: 0.6rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
+  color: var(--color-text-primary);
+  font-size: 0.95rem;
+  outline: none;
+  transition: all 0.15s ease;
+}
+
+html[data-theme='light'] .glass-input {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.2);
+  color: #0f172a;
+}
+
+.glass-input:focus {
+  border-color: var(--color-accent-cyan);
+  box-shadow: 0 0 10px rgba(6, 182, 212, 0.2);
+}
+
+.glass-button {
+  background: var(--color-glass-bg);
+  border: 1px solid var(--color-glass-border);
+  padding: 0.6rem 1.2rem;
+  border-radius: 8px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  transition: all 0.15s ease;
+  cursor: pointer;
+}
+
+.glass-button:hover {
+  background: var(--color-glass-bg-hover);
+  border-color: var(--color-glass-border-hover);
+}
+
+.glass-button.active {
+  background: var(--color-accent-cyan-glow);
+  border-color: var(--color-accent-cyan);
+  color: #fff;
+}
+
+.glass-button.primary {
+  background: linear-gradient(135deg, var(--color-accent-cyan) 0%, var(--color-accent-purple) 100%);
+  border: none;
+  color: #ffffff;
+  box-shadow: 0 4px 15px rgba(168, 85, 247, 0.25);
+}
+
+.glass-button.primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 20px rgba(6, 182, 212, 0.35);
+}
+
+.text-gradient-cyan-purple {
+  background: linear-gradient(135deg, var(--color-accent-cyan) 0%, var(--color-accent-purple) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.svg-path-draw {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  animation: drawPath 2s ease-out forwards;
+}
+
+/* Scrollbar utility classes */
+.scrollbar-none {
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none;  /* IE and Edge */
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none; /* Chrome, Safari and Opera */
+}
+
+/* Print Invoice Styling */
+@media print {
+  /* Reset body and html for print */
+  html, body {
+    background: white !important;
+    color: black !important;
+    width: 100% !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
   }
-}
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  /* Hide unrelated top-level page components */
+  aside, 
+  header, 
+  .glow-bg {
+    display: none !important;
+  }
+
+  /* Remove scrollbars, heights, and padding constraints on all wrapper layout containers */
+  main, 
+  .min-h-screen, 
+  .flex, 
+  .grid {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+  }
+
+  /* Hide background page components only when a modal overlay (.fixed) is open during print */
+  main > div:has(.fixed) > div:not(.fixed),
+  main > div:has(.fixed) > form,
+  main > div:has(.fixed) > section {
+    display: none !important;
+  }
+
+  /* Make the modal overlay container static so it flows naturally in print output */
+  .fixed {
+    position: static !important;
+    display: block !important;
+    background: white !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    z-index: auto !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  /* Make modal card fill print width and strip background and shadows */
+  .fixed > div {
+    position: static !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: white !important;
+    color: black !important;
+    overflow: visible !important;
+  }
+
+  /* Ensure invoice sheet and PO sheet layout in correct natural document flow */
+  #print-invoice-root,
+  #print-po-root {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    border: 1px solid black !important;
+    padding: 0 !important;
+    background: white !important;
+    color: black !important;
+  }
 }
