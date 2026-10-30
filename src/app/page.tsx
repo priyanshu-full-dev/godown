@@ -34,7 +34,7 @@ export default function Home() {
       try {
         const empRes = await fetch('/api/employees');
         const empData = await empRes.json();
-        if (!isCancelled && empData.success && Array.isArray(empData.data)) {
+        if (!isCancelled && Array.isArray(empData.data) && empData.data.length > 0) {
           setEmployees(empData.data);
         }
       } catch (err) {
@@ -45,7 +45,7 @@ export default function Home() {
         const currentMonth = new Date().toISOString().slice(0, 7);
         const attRes = await fetch(`/api/attendance/month?month=${currentMonth}`);
         const attData = await attRes.json();
-        if (!isCancelled && attData.success && Array.isArray(attData.data)) {
+        if (!isCancelled && Array.isArray(attData.data)) {
           setAttendanceRecords(attData.data);
         }
       } catch (err) {
