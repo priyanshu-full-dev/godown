@@ -4,12 +4,9 @@ import React from 'react';
 import { 
   TrendingUp, 
   DollarSign, 
-  Truck, 
   AlertTriangle, 
   Package, 
-  Activity,
-  ArrowUpRight,
-  ArrowDownRight
+  Activity
 } from 'lucide-react';
 import { 
   Product, 
@@ -22,21 +19,11 @@ import {
 interface DashboardViewProps {
   products: Product[];
   sales: Sale[];
-  setActiveTab: (tab: string) => void;
-  userRole?: 'superadmin' | 'branchadmin';
-  selectedBranch?: 'All' | 'Delhi' | 'Mumbai' | 'Bangalore';
-  allProducts: Product[];
-  allSales: Sale[];
 }
 
 export default function DashboardView({ 
   products, 
-  sales, 
-  setActiveTab,
-  userRole,
-  selectedBranch,
-  allProducts,
-  allSales
+  sales
 }: DashboardViewProps) {
   // Calculations
   const monthlyProfit = getMonthlyProfit(sales);
@@ -85,17 +72,17 @@ export default function DashboardView({
   const maxCategoryStock = Math.max(...Object.values(categorySummary));
 
   return (
-    <div className="flex flex-col gap-8 animate-[fadeIn_0.4s_ease-out]">
+    <div className="flex flex-col gap-4 sm:gap-6 animate-[fadeIn_0.35s_ease-out]">
       {/* Overview Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-        <div className="p-6 flex flex-col gap-2 relative overflow-hidden glass-panel">
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-6">
+        <div className="p-4 sm:p-6 flex flex-col gap-2 relative overflow-hidden glass-panel">
           <div className="flex justify-between items-center">
             <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">Monthly Profit</span>
-            <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white/4 border border-glass-border text-accent-cyan shadow-[0_0_15px_rgba(6,182,212,0.1)]">
-              <DollarSign size={20} />
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg flex items-center justify-center bg-white/4 border border-glass-border text-accent-cyan">
+              <DollarSign size={18} />
             </div>
           </div>
-          <div className="text-3xl font-bold text-text-primary mt-2">{formatCurrency(monthlyProfit)}</div>
+          <div className="text-2xl sm:text-3xl font-bold text-text-primary mt-1">{formatCurrency(monthlyProfit)}</div>
           <div className="text-xs font-medium flex items-center gap-1">
             <TrendingUp size={14} className="text-accent-emerald" />
             <span className="text-accent-emerald font-semibold">+14.2%</span>
@@ -103,14 +90,14 @@ export default function DashboardView({
           </div>
         </div>
 
-        <div className="p-6 flex flex-col gap-2 relative overflow-hidden glass-panel">
+        <div className="p-4 sm:p-6 flex flex-col gap-2 relative overflow-hidden glass-panel">
           <div className="flex justify-between items-center">
             <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">Yearly Profit (2026)</span>
-            <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white/4 border border-glass-border text-accent-purple shadow-[0_0_15px_rgba(168,85,247,0.1)]">
-              <TrendingUp size={20} />
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg flex items-center justify-center bg-white/4 border border-glass-border text-accent-purple">
+              <TrendingUp size={18} />
             </div>
           </div>
-          <div className="text-3xl font-bold text-text-primary mt-2">{formatCurrency(yearlyProfit)}</div>
+          <div className="text-2xl sm:text-3xl font-bold text-text-primary mt-1">{formatCurrency(yearlyProfit)}</div>
           <div className="text-xs font-medium flex items-center gap-1">
             <TrendingUp size={14} className="text-accent-emerald" />
             <span className="text-accent-emerald font-semibold">+8.5%</span>
@@ -118,14 +105,14 @@ export default function DashboardView({
           </div>
         </div>
 
-        <div className="p-6 flex flex-col gap-2 relative overflow-hidden glass-panel">
+        <div className="p-4 sm:p-6 flex flex-col gap-2 relative overflow-hidden glass-panel sm:col-span-2 lg:col-span-1">
           <div className="flex justify-between items-center">
             <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">Monthly Sales Revenue</span>
-            <div className="w-10 h-10 rounded-lg flex items-center justify-center bg-white/4 border border-glass-border text-accent-emerald shadow-[0_0_15px_rgba(16,185,129,0.1)]">
-              <Package size={20} />
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg flex items-center justify-center bg-white/4 border border-glass-border text-accent-emerald">
+              <Package size={18} />
             </div>
           </div>
-          <div className="text-3xl font-bold text-text-primary mt-2">{formatCurrency(currentMonthSalesAmount)}</div>
+          <div className="text-2xl sm:text-3xl font-bold text-text-primary mt-1">{formatCurrency(currentMonthSalesAmount)}</div>
           <div className="text-xs font-medium flex items-center gap-1">
             <TrendingUp size={14} className="text-accent-emerald" />
             <span className="text-accent-emerald font-semibold">+11.8%</span>
@@ -135,11 +122,11 @@ export default function DashboardView({
       </section>
 
       {/* Chart Section */}
-      <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="p-6 flex flex-col gap-4 lg:col-span-2 glass-panel">
-          <h3 className="text-[1.1rem] font-semibold text-text-primary">Profit Trend Analysis (H1 2026)</h3>
+      <section className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 sm:gap-6">
+        <div className="p-4 sm:p-6 flex flex-col gap-4 lg:col-span-2 glass-panel">
+          <h3 className="text-base sm:text-[1.1rem] font-semibold text-text-primary">Profit Trend Analysis (H1 2026)</h3>
           
-          <div className="w-full h-[250px] relative mt-4">
+          <div className="w-full h-[200px] sm:h-[250px] relative mt-2 sm:mt-4">
             <svg viewBox={`0 0 ${width} ${height}`} width="100%" height="100%">
               <defs>
                 <linearGradient id="chart-glow" x1="0" y1="0" x2="0" y2="1">
@@ -212,7 +199,7 @@ export default function DashboardView({
         </div>
 
         {/* Category breakdown */}
-        <div className="p-6 flex flex-col gap-4 glass-panel">
+        <div className="p-4 sm:p-6 flex flex-col gap-4 glass-panel">
           <h3 className="text-[1.1rem] font-semibold text-text-primary">Stock Breakdown by Category</h3>
           <div className="flex flex-col gap-5 mt-4">
             {Object.entries(categorySummary).map(([cat, total]) => {
@@ -233,8 +220,7 @@ export default function DashboardView({
                       className="h-full rounded-full transition-all duration-1000 ease-out" 
                       style={{ 
                         width: `${percentage}%`,
-                        backgroundColor: barColor,
-                        boxShadow: `0 0 8px ${barColor}` 
+                        backgroundColor: barColor
                       }}
                     />
                   </div>
@@ -245,77 +231,18 @@ export default function DashboardView({
         </div>
       </section>
 
-      {/* Super Admin Comparative Branch Reports */}
-      {userRole === 'superadmin' && selectedBranch === 'All' && (
-        <section className="glass-panel p-6 flex flex-col gap-6 animate-[fadeIn_0.5s_ease-out]">
-          <h3 className="text-base font-semibold text-text-primary flex items-center gap-2 border-b border-glass-border pb-3">
-            <TrendingUp size={18} className="text-accent-cyan" />
-            <span>Consolidated Warehouse Performance By Branch</span>
-          </h3>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {['Delhi', 'Mumbai', 'Bangalore'].map((branchName) => {
-              const bSales = allSales.filter(s => s.branch === branchName);
-              const bProducts = allProducts.filter(p => p.branch === branchName);
-              
-              const bRevenue = bSales.reduce((sum, s) => sum + s.total, 0);
-              const bProfit = Math.round(bSales.reduce((sum, s) => sum + s.subtotal, 0) * 0.22);
-              const bStock = bProducts.reduce((sum, p) => sum + p.stock, 0);
-              
-              let branchThemeColor = 'text-accent-cyan';
-              let branchGlow = 'rgba(6,182,212,0.08)';
-              if (branchName === 'Mumbai') {
-                branchThemeColor = 'text-accent-purple';
-                branchGlow = 'rgba(168,85,247,0.08)';
-              } else if (branchName === 'Bangalore') {
-                branchThemeColor = 'text-accent-emerald';
-                branchGlow = 'rgba(16,185,129,0.08)';
-              }
-
-              return (
-                <div key={branchName} className="p-5 bg-white/2 border border-glass-border rounded-lg flex flex-col gap-3" style={{ boxShadow: `0 0 15px ${branchGlow}` }}>
-                  <div className="flex justify-between items-center">
-                    <span className="font-bold text-sm tracking-wide text-text-primary">{branchName.toUpperCase()} Branch</span>
-                    <span className={`text-[0.68rem] font-extrabold uppercase px-2 py-0.5 rounded bg-white/5 border border-glass-border ${branchThemeColor}`}>
-                      Active
-                    </span>
-                  </div>
-                  
-                  <div className="flex flex-col gap-2 mt-2 pt-2 border-t border-glass-border/30 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-text-muted">Total Revenue:</span>
-                      <span className="font-bold font-mono text-text-primary">{formatCurrency(bRevenue)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-text-muted">Net Profit Margin:</span>
-                      <span className="font-bold font-mono text-text-primary">{formatCurrency(bProfit)}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-text-muted">Current Stock:</span>
-                      <span className="font-bold font-mono text-text-primary">{bStock} units</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
       {/* Low Stock Alerts & Recent Shipment Activity */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="p-6 flex flex-col gap-4 glass-panel">
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-6">
+        <div className="p-4 sm:p-6 flex flex-col gap-4 glass-panel">
           <div className="flex justify-between items-center">
-            <h3 className="text-[1.1rem] font-semibold text-text-primary flex items-center gap-2">
+            <h3 className="text-base sm:text-[1.1rem] font-semibold text-text-primary flex items-center gap-2">
               <AlertTriangle size={18} className="text-accent-rose" />
               Low Stock Alerts
             </h3>
-            <button onClick={() => setActiveTab('inventory')} className="glass-button text-xs py-1 px-3">
-              View All
-            </button>
           </div>
 
-          <table className="w-full border-collapse">
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse">
             <thead>
               <tr>
                 <th className="text-left p-3 text-xs font-semibold uppercase tracking-wider text-text-muted border-b border-glass-border">Product</th>
@@ -350,10 +277,11 @@ export default function DashboardView({
               )}
             </tbody>
           </table>
+          </div>
         </div>
 
         {/* Category stock distribution list */}
-        <div className="p-6 flex flex-col gap-4 glass-panel">
+        <div className="p-4 sm:p-6 flex flex-col gap-4 glass-panel">
           <div className="flex justify-between items-center">
             <h3 className="text-[1.1rem] font-semibold text-text-primary flex items-center gap-2">
               <Activity size={18} className="text-accent-cyan" />

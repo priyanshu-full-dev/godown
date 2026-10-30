@@ -713,3 +713,466 @@ export const formatCurrency = (val: number) => {
     maximumFractionDigits: 0
   }).format(val);
 };
+
+// Employee & Attendance Interfaces
+export interface Employee {
+  id: string;
+  name: string;
+  employeeCode: string;
+  role: 'Warehouse Manager' | 'Forklift Operator' | 'Inventory Supervisor' | 'Loading Staff' | 'Quality Inspector' | 'Security';
+  phone: string;
+  branch: 'Delhi' | 'Mumbai' | 'Bangalore';
+  shift: 'Morning (8AM - 4PM)' | 'Evening (2PM - 10PM)' | 'Night (10PM - 6AM)';
+  joiningDate: string;
+}
+
+export type AttendanceStatus = 'Present' | 'Absent' | 'Half Day' | 'On Leave' | 'Unmarked';
+
+export interface AttendanceRecord {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  employeeCode: string;
+  role: string;
+  branch: 'Delhi' | 'Mumbai' | 'Bangalore';
+  date: string;
+  checkIn: string;
+  checkOut: string;
+  status: AttendanceStatus;
+  workHours: number;
+  notes?: string;
+}
+
+export const INITIAL_EMPLOYEES: Employee[] = [
+  {
+    id: 'emp-101',
+    name: 'Rajesh Sharma',
+    employeeCode: 'EMP-101',
+    role: 'Warehouse Manager',
+    phone: '+91 98110 24891',
+    branch: 'Delhi',
+    shift: 'Morning (8AM - 4PM)',
+    joiningDate: '2023-04-10'
+  },
+  {
+    id: 'emp-102',
+    name: 'Amit Kumar',
+    employeeCode: 'EMP-102',
+    role: 'Forklift Operator',
+    phone: '+91 98732 11094',
+    branch: 'Delhi',
+    shift: 'Morning (8AM - 4PM)',
+    joiningDate: '2023-08-15'
+  },
+  {
+    id: 'emp-103',
+    name: 'Sunil Verma',
+    employeeCode: 'EMP-103',
+    role: 'Loading Staff',
+    phone: '+91 99104 55321',
+    branch: 'Delhi',
+    shift: 'Evening (2PM - 10PM)',
+    joiningDate: '2024-01-20'
+  },
+  {
+    id: 'emp-104',
+    name: 'Manoj Yadav',
+    employeeCode: 'EMP-104',
+    role: 'Security',
+    phone: '+91 97182 44309',
+    branch: 'Delhi',
+    shift: 'Night (10PM - 6AM)',
+    joiningDate: '2023-11-05'
+  },
+  {
+    id: 'emp-105',
+    name: 'Pooja Singh',
+    employeeCode: 'EMP-105',
+    role: 'Inventory Supervisor',
+    phone: '+91 96540 88219',
+    branch: 'Delhi',
+    shift: 'Morning (8AM - 4PM)',
+    joiningDate: '2024-03-01'
+  },
+  {
+    id: 'emp-201',
+    name: 'Vikram Malhotra',
+    employeeCode: 'EMP-201',
+    role: 'Warehouse Manager',
+    phone: '+91 98201 77312',
+    branch: 'Mumbai',
+    shift: 'Morning (8AM - 4PM)',
+    joiningDate: '2023-06-12'
+  },
+  {
+    id: 'emp-202',
+    name: 'Sachin Patil',
+    employeeCode: 'EMP-202',
+    role: 'Forklift Operator',
+    phone: '+91 98334 22019',
+    branch: 'Mumbai',
+    shift: 'Morning (8AM - 4PM)',
+    joiningDate: '2023-09-18'
+  },
+  {
+    id: 'emp-203',
+    name: 'Deepak Kadam',
+    employeeCode: 'EMP-203',
+    role: 'Loading Staff',
+    phone: '+91 97690 44521',
+    branch: 'Mumbai',
+    shift: 'Evening (2PM - 10PM)',
+    joiningDate: '2024-02-14'
+  },
+  {
+    id: 'emp-301',
+    name: 'Priya Rao',
+    employeeCode: 'EMP-301',
+    role: 'Inventory Supervisor',
+    phone: '+91 94481 99023',
+    branch: 'Bangalore',
+    shift: 'Morning (8AM - 4PM)',
+    joiningDate: '2023-05-20'
+  },
+  {
+    id: 'emp-302',
+    name: 'Suresh Gowda',
+    employeeCode: 'EMP-302',
+    role: 'Quality Inspector',
+    phone: '+91 98450 33810',
+    branch: 'Bangalore',
+    shift: 'Morning (8AM - 4PM)',
+    joiningDate: '2023-10-01'
+  },
+  {
+    id: 'emp-303',
+    name: 'Ramesh Babu',
+    employeeCode: 'EMP-303',
+    role: 'Loading Staff',
+    phone: '+91 99801 44567',
+    branch: 'Bangalore',
+    shift: 'Night (10PM - 6AM)',
+    joiningDate: '2024-04-15'
+  }
+];
+
+const yesterdayDateObj = new Date();
+yesterdayDateObj.setDate(yesterdayDateObj.getDate() - 1);
+const yesterdayDateStr = yesterdayDateObj.toISOString().split('T')[0];
+const twoDaysAgoObj = new Date();
+twoDaysAgoObj.setDate(twoDaysAgoObj.getDate() - 2);
+const twoDaysAgoDateStr = twoDaysAgoObj.toISOString().split('T')[0];
+
+export const INITIAL_ATTENDANCE: AttendanceRecord[] = [
+  // Past records (2 days ago)
+  {
+    id: 'att-1',
+    employeeId: 'emp-101',
+    employeeName: 'Rajesh Sharma',
+    employeeCode: 'EMP-101',
+    role: 'Warehouse Manager',
+    branch: 'Delhi',
+    date: twoDaysAgoDateStr,
+    checkIn: '08:55 AM',
+    checkOut: '05:00 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Regular on-time arrival'
+  },
+  {
+    id: 'att-2',
+    employeeId: 'emp-102',
+    employeeName: 'Amit Kumar',
+    employeeCode: 'EMP-102',
+    role: 'Forklift Operator',
+    branch: 'Delhi',
+    date: twoDaysAgoDateStr,
+    checkIn: '08:30 AM',
+    checkOut: '04:30 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Completed bay loading'
+  },
+  {
+    id: 'att-3',
+    employeeId: 'emp-103',
+    employeeName: 'Sunil Verma',
+    employeeCode: 'EMP-103',
+    role: 'Loading Staff',
+    branch: 'Delhi',
+    date: twoDaysAgoDateStr,
+    checkIn: '08:45 AM',
+    checkOut: '01:00 PM',
+    status: 'Half Day',
+    workHours: 4.25,
+    notes: 'Approved half day leave (medical)'
+  },
+  {
+    id: 'att-4',
+    employeeId: 'emp-104',
+    employeeName: 'Manoj Yadav',
+    employeeCode: 'EMP-104',
+    role: 'Security',
+    branch: 'Delhi',
+    date: twoDaysAgoDateStr,
+    checkIn: '08:00 AM',
+    checkOut: '--',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Main gate duty'
+  },
+  {
+    id: 'att-5',
+    employeeId: 'emp-105',
+    employeeName: 'Pooja Singh',
+    employeeCode: 'EMP-105',
+    role: 'Inventory Supervisor',
+    branch: 'Delhi',
+    date: twoDaysAgoDateStr,
+    checkIn: '--',
+    checkOut: '--',
+    status: 'On Leave',
+    workHours: 0,
+    notes: 'Casual leave approved'
+  },
+  {
+    id: 'att-6',
+    employeeId: 'emp-201',
+    employeeName: 'Vikram Malhotra',
+    employeeCode: 'EMP-201',
+    role: 'Warehouse Manager',
+    branch: 'Mumbai',
+    date: twoDaysAgoDateStr,
+    checkIn: '09:05 AM',
+    checkOut: '05:30 PM',
+    status: 'Present',
+    workHours: 8.4,
+    notes: 'Stock audit supervision'
+  },
+  {
+    id: 'att-7',
+    employeeId: 'emp-202',
+    employeeName: 'Sachin Patil',
+    employeeCode: 'EMP-202',
+    role: 'Forklift Operator',
+    branch: 'Mumbai',
+    date: twoDaysAgoDateStr,
+    checkIn: '--',
+    checkOut: '--',
+    status: 'Absent',
+    workHours: 0,
+    notes: 'No prior notification'
+  },
+  {
+    id: 'att-8',
+    employeeId: 'emp-203',
+    employeeName: 'Deepak Kadam',
+    employeeCode: 'EMP-203',
+    role: 'Loading Staff',
+    branch: 'Mumbai',
+    date: twoDaysAgoDateStr,
+    checkIn: '08:45 AM',
+    checkOut: '04:45 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Container unload'
+  },
+  {
+    id: 'att-9',
+    employeeId: 'emp-301',
+    employeeName: 'Priya Rao',
+    employeeCode: 'EMP-301',
+    role: 'Inventory Supervisor',
+    branch: 'Bangalore',
+    date: twoDaysAgoDateStr,
+    checkIn: '08:50 AM',
+    checkOut: '05:15 PM',
+    status: 'Present',
+    workHours: 8.4,
+    notes: 'Inbound inspection'
+  },
+  {
+    id: 'att-10',
+    employeeId: 'emp-302',
+    employeeName: 'Suresh Gowda',
+    employeeCode: 'EMP-302',
+    role: 'Quality Inspector',
+    branch: 'Bangalore',
+    date: twoDaysAgoDateStr,
+    checkIn: '08:40 AM',
+    checkOut: '04:40 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Acrylic sheet testing'
+  },
+  {
+    id: 'att-11',
+    employeeId: 'emp-303',
+    employeeName: 'Ramesh Babu',
+    employeeCode: 'EMP-303',
+    role: 'Loading Staff',
+    branch: 'Bangalore',
+    date: twoDaysAgoDateStr,
+    checkIn: '--',
+    checkOut: '--',
+    status: 'On Leave',
+    workHours: 0,
+    notes: 'Sick leave'
+  },
+  // Yesterday's records
+  {
+    id: 'att-y-1',
+    employeeId: 'emp-101',
+    employeeName: 'Rajesh Sharma',
+    employeeCode: 'EMP-101',
+    role: 'Warehouse Manager',
+    branch: 'Delhi',
+    date: yesterdayDateStr,
+    checkIn: '08:50 AM',
+    checkOut: '05:10 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'On duty'
+  },
+  {
+    id: 'att-y-2',
+    employeeId: 'emp-102',
+    employeeName: 'Amit Kumar',
+    employeeCode: 'EMP-102',
+    role: 'Forklift Operator',
+    branch: 'Delhi',
+    date: yesterdayDateStr,
+    checkIn: '09:00 AM',
+    checkOut: '05:00 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Unloaded 4 trucks'
+  },
+  {
+    id: 'att-y-3',
+    employeeId: 'emp-103',
+    employeeName: 'Sunil Verma',
+    employeeCode: 'EMP-103',
+    role: 'Loading Staff',
+    branch: 'Delhi',
+    date: yesterdayDateStr,
+    checkIn: '02:00 PM',
+    checkOut: '10:00 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Evening dispatch'
+  },
+  {
+    id: 'att-y-4',
+    employeeId: 'emp-104',
+    employeeName: 'Manoj Yadav',
+    employeeCode: 'EMP-104',
+    role: 'Security',
+    branch: 'Delhi',
+    date: yesterdayDateStr,
+    checkIn: '10:00 PM',
+    checkOut: '06:00 AM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Night security'
+  },
+  {
+    id: 'att-y-5',
+    employeeId: 'emp-105',
+    employeeName: 'Pooja Singh',
+    employeeCode: 'EMP-105',
+    role: 'Inventory Supervisor',
+    branch: 'Delhi',
+    date: yesterdayDateStr,
+    checkIn: '08:45 AM',
+    checkOut: '04:45 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Stock audit'
+  },
+  {
+    id: 'att-y-6',
+    employeeId: 'emp-201',
+    employeeName: 'Vikram Malhotra',
+    employeeCode: 'EMP-201',
+    role: 'Warehouse Manager',
+    branch: 'Mumbai',
+    date: yesterdayDateStr,
+    checkIn: '09:15 AM',
+    checkOut: '05:30 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Dispatch review'
+  },
+  {
+    id: 'att-y-7',
+    employeeId: 'emp-202',
+    employeeName: 'Sachin Patil',
+    employeeCode: 'EMP-202',
+    role: 'Forklift Operator',
+    branch: 'Mumbai',
+    date: yesterdayDateStr,
+    checkIn: '09:00 AM',
+    checkOut: '01:00 PM',
+    status: 'Half Day',
+    workHours: 4.0,
+    notes: 'Half day afternoon'
+  },
+  {
+    id: 'att-y-8',
+    employeeId: 'emp-203',
+    employeeName: 'Deepak Kadam',
+    employeeCode: 'EMP-203',
+    role: 'Loading Staff',
+    branch: 'Mumbai',
+    date: yesterdayDateStr,
+    checkIn: '--',
+    checkOut: '--',
+    status: 'Absent',
+    workHours: 0,
+    notes: 'Informed absent'
+  },
+  {
+    id: 'att-y-9',
+    employeeId: 'emp-301',
+    employeeName: 'Priya Rao',
+    employeeCode: 'EMP-301',
+    role: 'Inventory Supervisor',
+    branch: 'Bangalore',
+    date: yesterdayDateStr,
+    checkIn: '08:50 AM',
+    checkOut: '05:15 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Full day'
+  },
+  {
+    id: 'att-y-10',
+    employeeId: 'emp-302',
+    employeeName: 'Suresh Gowda',
+    employeeCode: 'EMP-302',
+    role: 'Quality Inspector',
+    branch: 'Bangalore',
+    date: yesterdayDateStr,
+    checkIn: '08:45 AM',
+    checkOut: '04:45 PM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Inspection completed'
+  },
+  {
+    id: 'att-y-11',
+    employeeId: 'emp-303',
+    employeeName: 'Ramesh Babu',
+    employeeCode: 'EMP-303',
+    role: 'Loading Staff',
+    branch: 'Bangalore',
+    date: yesterdayDateStr,
+    checkIn: '10:00 PM',
+    checkOut: '06:00 AM',
+    status: 'Present',
+    workHours: 8.0,
+    notes: 'Night shift'
+  }
+];
+
