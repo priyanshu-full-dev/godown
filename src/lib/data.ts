@@ -2,10 +2,12 @@ export interface Product {
   id: string;
   name: string;
   code: string;
-  category: 'Boards' | 'Laminates' | 'Hardware' | 'Adhesives';
+  category: 'Boards' | 'Laminates' | 'Hardware' | 'Adhesives' | string;
   thickness: string;
   size: string;
+  colors?: string[];
   stock: number;
+  unit?: string;
   minStock: number;
   unitPrice: number;
   description: string;

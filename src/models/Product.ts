@@ -3,10 +3,12 @@ import mongoose, { Schema, Document, Model } from 'mongoose';
 export interface IProduct extends Document {
   name: string;
   code: string;
-  category: 'Boards' | 'Laminates' | 'Hardware' | 'Adhesives';
+  category: string;
   thickness?: string;
   size?: string;
+  colors?: string[];
   stock: number;
+  unit?: string;
   minStock: number;
   unitPrice: number;
   description?: string;
@@ -22,12 +24,14 @@ const ProductSchema = new Schema<IProduct>(
     category: { 
       type: String, 
       required: true, 
-      enum: ['Boards', 'Laminates', 'Hardware', 'Adhesives'],
-      default: 'Boards'
+      default: 'Boards',
+      trim: true
     },
     thickness: { type: String, default: '' },
     size: { type: String, default: '' },
+    colors: { type: [String], default: [] },
     stock: { type: Number, required: true, default: 0 },
+    unit: { type: String, default: 'Units' },
     minStock: { type: Number, default: 10 },
     unitPrice: { type: Number, required: true, default: 0 },
     description: { type: String, default: '' },

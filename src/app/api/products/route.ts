@@ -7,10 +7,12 @@ interface ProductResponse {
   id: string;
   name: string;
   code: string;
-  category: 'Boards' | 'Laminates' | 'Hardware' | 'Adhesives';
+  category: string;
   thickness: string;
   size: string;
+  colors: string[];
   stock: number;
+  unit: string;
   minStock: number;
   unitPrice: number;
   description: string;
@@ -21,7 +23,7 @@ export async function GET() {
   try {
     await connectToDatabase();
 
-    let products = await ProductModel.find({}).sort({ name: 1 }).lean<IProduct[]>();
+    let products = await ProductModel.find({}).sort({ category: 1, name: 1 }).lean<IProduct[]>();
 
     // Auto-seed if collection is empty
     if (!products || products.length === 0) {
@@ -31,7 +33,9 @@ export async function GET() {
         category: p.category,
         thickness: p.thickness || '',
         size: p.size || '',
+        colors: p.colors || ['Standard'],
         stock: p.stock,
+        unit: p.unit || 'Units',
         minStock: p.minStock,
         unitPrice: p.unitPrice,
         description: p.description || '',
@@ -39,7 +43,7 @@ export async function GET() {
       }));
 
       await ProductModel.insertMany(seedData);
-      products = await ProductModel.find({}).sort({ name: 1 }).lean<IProduct[]>();
+      products = await ProductModel.find({}).sort({ category: 1, name: 1 }).lean<IProduct[]>();
     }
 
     const formatted: ProductResponse[] = products.map((doc) => ({
@@ -49,7 +53,9 @@ export async function GET() {
       category: doc.category,
       thickness: doc.thickness || '',
       size: doc.size || '',
+      colors: Array.isArray(doc.colors) ? doc.colors : (doc.colors ? [doc.colors] : []),
       stock: doc.stock,
+      unit: doc.unit || 'Units',
       minStock: doc.minStock,
       unitPrice: doc.unitPrice,
       description: doc.description || '',
@@ -78,7 +84,9 @@ export async function POST(req: Request) {
       category, 
       thickness, 
       size, 
+      colors,
       stock, 
+      unit,
       minStock, 
       unitPrice, 
       description, 
@@ -101,13 +109,19 @@ export async function POST(req: Request) {
       );
     }
 
+    const normalizedColors = Array.isArray(colors)
+      ? colors.map((c: string) => c.trim()).filter(Boolean)
+      : (colors ? String(colors).split(',').map((c: string) => c.trim()).filter(Boolean) : []);
+
     const created = await ProductModel.create({
       name: name.trim(),
       code: code.trim().toUpperCase(),
-      category: category || 'Boards',
+      category: category ? category.trim() : 'Boards',
       thickness: thickness?.trim() || '',
       size: size?.trim() || '',
+      colors: normalizedColors,
       stock: Number(stock) || 0,
+      unit: unit?.trim() || 'Units',
       minStock: Number(minStock) || 10,
       unitPrice: Number(unitPrice) || 0,
       description: description?.trim() || '',
@@ -123,7 +137,9 @@ export async function POST(req: Request) {
         category: created.category,
         thickness: created.thickness,
         size: created.size,
+        colors: created.colors,
         stock: created.stock,
+        unit: created.unit,
         minStock: created.minStock,
         unitPrice: created.unitPrice,
         description: created.description,
@@ -145,7 +161,21 @@ export async function PUT(req: Request) {
     await connectToDatabase();
 
     const body = await req.json();
-    const { id, name, code, category, thickness, size, stock, minStock, unitPrice, description, branch } = body;
+    const { 
+      id, 
+      name, 
+      code, 
+      category, 
+      thickness, 
+      size, 
+      colors,
+      stock, 
+      unit,
+      minStock, 
+      unitPrice, 
+      description, 
+      branch 
+    } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -154,15 +184,21 @@ export async function PUT(req: Request) {
       );
     }
 
+    const normalizedColors = Array.isArray(colors)
+      ? colors.map((c: string) => c.trim()).filter(Boolean)
+      : (colors ? String(colors).split(',').map((c: string) => c.trim()).filter(Boolean) : undefined);
+
     const updated = await ProductModel.findByIdAndUpdate(
       id,
       {
         ...(name && { name: name.trim() }),
         ...(code && { code: code.trim().toUpperCase() }),
-        ...(category && { category }),
+        ...(category && { category: category.trim() }),
         thickness: thickness ?? '',
         size: size ?? '',
+        ...(normalizedColors !== undefined && { colors: normalizedColors }),
         stock: Number(stock) ?? 0,
+        unit: unit?.trim() || 'Units',
         minStock: Number(minStock) ?? 10,
         unitPrice: Number(unitPrice) ?? 0,
         description: description ?? '',
@@ -187,7 +223,9 @@ export async function PUT(req: Request) {
         category: updated.category,
         thickness: updated.thickness,
         size: updated.size,
+        colors: updated.colors,
         stock: updated.stock,
+        unit: updated.unit,
         minStock: updated.minStock,
         unitPrice: updated.unitPrice,
         description: updated.description,
