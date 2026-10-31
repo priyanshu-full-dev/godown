@@ -5,6 +5,7 @@ export interface Product {
   category: 'Boards' | 'Laminates' | 'Hardware' | 'Adhesives' | string;
   thickness: string;
   size: string;
+  sizes?: string[];
   colors?: string[];
   stock: number;
   unit?: string;

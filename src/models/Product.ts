@@ -6,6 +6,7 @@ export interface IProduct extends Document {
   category: string;
   thickness?: string;
   size?: string;
+  sizes?: string[];
   colors?: string[];
   stock: number;
   unit?: string;
@@ -29,6 +30,7 @@ const ProductSchema = new Schema<IProduct>(
     },
     thickness: { type: String, default: '' },
     size: { type: String, default: '' },
+    sizes: { type: [String], default: [] },
     colors: { type: [String], default: [] },
     stock: { type: Number, required: true, default: 0 },
     unit: { type: String, default: 'Units' },

@@ -10,6 +10,7 @@ interface ProductResponse {
   category: string;
   thickness: string;
   size: string;
+  sizes: string[];
   colors: string[];
   stock: number;
   unit: string;
@@ -33,6 +34,7 @@ export async function GET() {
         category: p.category,
         thickness: p.thickness || '',
         size: p.size || '',
+        sizes: p.sizes || (p.size ? [p.size] : []),
         colors: p.colors || ['Standard'],
         stock: p.stock,
         unit: p.unit || 'Units',
@@ -46,21 +48,28 @@ export async function GET() {
       products = await ProductModel.find({}).sort({ category: 1, name: 1 }).lean<IProduct[]>();
     }
 
-    const formatted: ProductResponse[] = products.map((doc) => ({
-      id: doc._id ? doc._id.toString() : '',
-      name: doc.name,
-      code: doc.code,
-      category: doc.category,
-      thickness: doc.thickness || '',
-      size: doc.size || '',
-      colors: Array.isArray(doc.colors) ? doc.colors : (doc.colors ? [doc.colors] : []),
-      stock: doc.stock,
-      unit: doc.unit || 'Units',
-      minStock: doc.minStock,
-      unitPrice: doc.unitPrice,
-      description: doc.description || '',
-      branch: (doc.branch as 'Delhi' | 'Mumbai' | 'Bangalore') || 'Delhi'
-    }));
+    const formatted: ProductResponse[] = products.map((doc) => {
+      const sizesArray = Array.isArray(doc.sizes) && doc.sizes.length > 0
+        ? doc.sizes
+        : (doc.size ? doc.size.split(',').map(s => s.trim()).filter(Boolean) : []);
+
+      return {
+        id: doc._id ? doc._id.toString() : '',
+        name: doc.name,
+        code: doc.code,
+        category: doc.category,
+        thickness: doc.thickness || '',
+        size: sizesArray.length > 0 ? sizesArray[0] : (doc.size || ''),
+        sizes: sizesArray,
+        colors: Array.isArray(doc.colors) ? doc.colors : (doc.colors ? [doc.colors] : []),
+        stock: doc.stock,
+        unit: doc.unit || 'Units',
+        minStock: doc.minStock,
+        unitPrice: doc.unitPrice,
+        description: doc.description || '',
+        branch: (doc.branch as 'Delhi' | 'Mumbai' | 'Bangalore') || 'Delhi'
+      };
+    });
 
     return NextResponse.json({ success: true, count: formatted.length, data: formatted });
   } catch (error: unknown) {
@@ -84,6 +93,7 @@ export async function POST(req: Request) {
       category, 
       thickness, 
       size, 
+      sizes,
       colors,
       stock, 
       unit,
@@ -113,12 +123,19 @@ export async function POST(req: Request) {
       ? colors.map((c: string) => c.trim()).filter(Boolean)
       : (colors ? String(colors).split(',').map((c: string) => c.trim()).filter(Boolean) : []);
 
+    const normalizedSizes = Array.isArray(sizes)
+      ? sizes.map((s: string) => s.trim()).filter(Boolean)
+      : (sizes ? String(sizes).split(',').map((s: string) => s.trim()).filter(Boolean) : (size ? [size.trim()] : []));
+
+    const primarySize = normalizedSizes.length > 0 ? normalizedSizes[0] : (size?.trim() || '');
+
     const created = await ProductModel.create({
       name: name.trim(),
       code: code.trim().toUpperCase(),
       category: category ? category.trim() : 'Boards',
       thickness: thickness?.trim() || '',
-      size: size?.trim() || '',
+      size: primarySize,
+      sizes: normalizedSizes,
       colors: normalizedColors,
       stock: Number(stock) || 0,
       unit: unit?.trim() || 'Units',
@@ -137,6 +154,7 @@ export async function POST(req: Request) {
         category: created.category,
         thickness: created.thickness,
         size: created.size,
+        sizes: created.sizes,
         colors: created.colors,
         stock: created.stock,
         unit: created.unit,
@@ -168,6 +186,7 @@ export async function PUT(req: Request) {
       category, 
       thickness, 
       size, 
+      sizes,
       colors,
       stock, 
       unit,
@@ -186,7 +205,13 @@ export async function PUT(req: Request) {
 
     const normalizedColors = Array.isArray(colors)
       ? colors.map((c: string) => c.trim()).filter(Boolean)
-      : (colors ? String(colors).split(',').map((c: string) => c.trim()).filter(Boolean) : undefined);
+      : (colors !== undefined ? String(colors).split(',').map((c: string) => c.trim()).filter(Boolean) : undefined);
+
+    const normalizedSizes = Array.isArray(sizes)
+      ? sizes.map((s: string) => s.trim()).filter(Boolean)
+      : (sizes !== undefined ? String(sizes).split(',').map((s: string) => s.trim()).filter(Boolean) : (size !== undefined ? [size.trim()] : undefined));
+
+    const primarySize = normalizedSizes && normalizedSizes.length > 0 ? normalizedSizes[0] : (size !== undefined ? size.trim() : undefined);
 
     const updated = await ProductModel.findByIdAndUpdate(
       id,
@@ -195,7 +220,8 @@ export async function PUT(req: Request) {
         ...(code && { code: code.trim().toUpperCase() }),
         ...(category && { category: category.trim() }),
         thickness: thickness ?? '',
-        size: size ?? '',
+        ...(primarySize !== undefined && { size: primarySize }),
+        ...(normalizedSizes !== undefined && { sizes: normalizedSizes }),
         ...(normalizedColors !== undefined && { colors: normalizedColors }),
         stock: Number(stock) ?? 0,
         unit: unit?.trim() || 'Units',
@@ -223,6 +249,7 @@ export async function PUT(req: Request) {
         category: updated.category,
         thickness: updated.thickness,
         size: updated.size,
+        sizes: updated.sizes,
         colors: updated.colors,
         stock: updated.stock,
         unit: updated.unit,
