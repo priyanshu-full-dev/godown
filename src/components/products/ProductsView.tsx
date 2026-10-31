@@ -1316,36 +1316,7 @@ export default function ProductsView({
                                     </div>
                                   </div>
 
-                                  {/* Specs & Inventory Summary */}
-                                  <div className="p-3.5 rounded-xl bg-bg-tertiary/60 border border-glass-border flex flex-col justify-between">
-                                    <span className="text-[0.68rem] font-semibold text-text-muted uppercase tracking-wider block mb-1">
-                                      Batch & Valuation Overview
-                                    </span>
-                                    <div className="grid grid-cols-3 gap-2 text-center my-1">
-                                      <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
-                                        <span className="text-[0.62rem] text-text-muted block">Total Pieces</span>
-                                        <span className="text-sm font-bold font-mono text-text-primary">
-                                          {p.stock} {unitLabel}
-                                        </span>
-                                      </div>
-                                      <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
-                                        <span className="text-[0.62rem] text-text-muted block">Rate / Piece</span>
-                                        <span className="text-sm font-bold font-mono text-text-primary">
-                                          ₹{p.unitPrice.toLocaleString('en-IN')}
-                                        </span>
-                                      </div>
-                                      <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
-                                        <span className="text-[0.62rem] text-text-muted block">Total Value</span>
-                                        <span className="text-sm font-bold font-mono text-emerald-500">
-                                          ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
-                                        </span>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center justify-between text-[0.65rem] text-text-muted font-mono mt-1">
-                                      <span>Godown Location: {p.branch || 'Delhi Godown'}</span>
-                                      <span>Min Threshold: {p.minStock} {unitLabel}</span>
-                                    </div>
-                                  </div>
+
                                 </div>
                               </td>
                             </tr>
