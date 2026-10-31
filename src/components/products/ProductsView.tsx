@@ -74,10 +74,33 @@ const CATEGORY_THEMES: Record<string, {
 const COLOR_PALETTES: Record<string, { bg: string; border?: string }> = {
   white: { bg: '#ffffff', border: 'border-slate-300 dark:border-slate-500' },
   'snow white': { bg: '#ffffff', border: 'border-slate-300 dark:border-slate-500' },
+  'milky white': { bg: '#f8fafc', border: 'border-slate-300 dark:border-slate-500' },
   'pure white': { bg: '#ffffff', border: 'border-slate-300 dark:border-slate-500' },
+  'glossy white': { bg: '#ffffff', border: 'border-slate-300 dark:border-slate-500' },
   black: { bg: '#18181b', border: 'border-slate-700 dark:border-slate-600' },
+  'jet black': { bg: '#09090b', border: 'border-slate-700 dark:border-slate-600' },
   'matte black': { bg: '#27272a', border: 'border-slate-700 dark:border-slate-600' },
   'glossy black': { bg: '#09090b', border: 'border-slate-700 dark:border-slate-600' },
+  'black silver': { bg: '#334155', border: 'border-slate-600' },
+  silver: { bg: '#cbd5e1', border: 'border-slate-400' },
+  'bright silver': { bg: '#e2e8f0', border: 'border-slate-400' },
+  'grey silver': { bg: '#94a3b8', border: 'border-slate-400' },
+  'rose silver': { bg: '#fbcfe8', border: 'border-pink-300' },
+  'blue silver': { bg: '#bae6fd', border: 'border-sky-300' },
+  'silver green': { bg: '#a7f3d0', border: 'border-emerald-300' },
+  gold: { bg: '#eab308' },
+  'champagne gold': { bg: '#fde047', border: 'border-yellow-400' },
+  'karat gold': { bg: '#eab308' },
+  'magic gold': { bg: '#facc15' },
+  bronze: { bg: '#a16207' },
+  'dark bronze': { bg: '#78350f' },
+  'metallic bronze': { bg: '#92400e' },
+  copper: { bg: '#b45309' },
+  'fine copper': { bg: '#c2410c' },
+  'pearl copper': { bg: '#ea580c' },
+  brown: { bg: '#78350f' },
+  'pearl brown': { bg: '#7c2d12' },
+  'coffee brown': { bg: '#451a03' },
   teak: { bg: '#92400e' },
   'burmese teak': { bg: '#78350f' },
   wood: { bg: '#854d0e' },
@@ -85,25 +108,39 @@ const COLOR_PALETTES: Record<string, { bg: string; border?: string }> = {
   walnut: { bg: '#582900' },
   oak: { bg: '#a16207' },
   timber: { bg: '#b45309' },
+  red: { bg: '#ef4444' },
+  'bright red': { bg: '#ef4444' },
+  'wine red': { bg: '#831843' },
+  'matt red': { bg: '#dc2626' },
+  burgundy: { bg: '#881337' },
+  orange: { bg: '#f97316' },
+  'sunset orange': { bg: '#f97316' },
+  'glossy orange': { bg: '#ea580c' },
+  yellow: { bg: '#facc15' },
+  'traffic yellow': { bg: '#eab308' },
+  'bright yellow': { bg: '#facc15' },
+  green: { bg: '#10b981' },
+  'refreshing green': { bg: '#22c55e' },
+  'dark green': { bg: '#14532d' },
+  'parrot green': { bg: '#84cc16' },
+  blue: { bg: '#3b82f6' },
+  'sea blue': { bg: '#0ea5e9' },
+  'dark blue': { bg: '#1e3a8a' },
+  'ocean blue': { bg: '#0284c7' },
+  'trio blue': { bg: '#38bdf8' },
+  pink: { bg: '#ec4899' },
+  'glossy pink': { bg: '#f472b6' },
   ivory: { bg: '#fef3c7', border: 'border-amber-300 dark:border-amber-500' },
   cream: { bg: '#fef9c3', border: 'border-yellow-200' },
   beige: { bg: '#f5f5dc', border: 'border-amber-200' },
+  begie: { bg: '#f5f5dc', border: 'border-amber-200' },
   grey: { bg: '#64748b' },
   gray: { bg: '#64748b' },
+  'steel grey': { bg: '#64748b' },
   charcoal: { bg: '#334155' },
-  silver: { bg: '#cbd5e1', border: 'border-slate-400' },
   steel: { bg: '#94a3b8' },
   chrome: { bg: '#e2e8f0', border: 'border-slate-400' },
-  gold: { bg: '#eab308' },
-  champagne: { bg: '#fde047' },
   brass: { bg: '#ca8a04' },
-  bronze: { bg: '#a16207' },
-  red: { bg: '#ef4444' },
-  cherry: { bg: '#991b1b' },
-  ruby: { bg: '#b91c1c' },
-  blue: { bg: '#3b82f6' },
-  green: { bg: '#10b981' },
-  yellow: { bg: '#facc15' },
   transparent: { bg: 'rgba(255,255,255,0.25)', border: 'border-dashed border-slate-400' },
   clear: { bg: 'rgba(255,255,255,0.25)', border: 'border-dashed border-slate-400' }
 };
@@ -125,8 +162,8 @@ function getColorStyle(colorName: string): { backgroundColor: string; className:
 }
 
 // Preset quick chips for sizes and colors in modal
-const COMMON_SIZE_PRESETS = ['8ft x 4ft', '7ft x 4ft', '8ft x 3ft', '6ft x 4ft', '18 inch', '10 kg', '5 Litre'];
-const COMMON_COLOR_PRESETS = ['White', 'Black', 'Teak Wood', 'Ivory', 'Silver', 'Gold', 'Grey'];
+const COMMON_SIZE_PRESETS = ['8x4', '10x4', '12x4', '8ft x 4ft', '10ft x 4ft', '12ft x 4ft', '18 inch', '10 kg', '5 Litre'];
+const COMMON_COLOR_PRESETS = ['Bright Silver', 'Champagne Gold', 'Snow White', 'Jet Black', 'Bright Red', 'Fine Copper', 'Burmese Teak', 'Sea Blue'];
 
 export default function ProductsView({
   products,
@@ -275,8 +312,8 @@ export default function ProductsView({
     setFormName('');
     setFormCode(`PRD-${Math.floor(100 + Math.random() * 900)}`);
     setFormCategory(targetCat);
-    setFormColors(targetCat === 'Boards' ? 'Snow White, Ivory Cream, Matte Grey' : targetCat === 'Laminates' ? 'Burmese Teak, Glossy Black, White' : 'Silver Chrome, Matte Black');
-    setFormSizes(targetCat === 'Boards' || targetCat === 'Laminates' ? '8ft x 4ft, 7ft x 4ft, 8ft x 3ft' : '18 inch');
+    setFormColors(targetCat === 'Boards' ? 'Bright Silver, Snow White, Jet Black' : targetCat === 'Laminates' ? 'Burmese Teak, Champagne Gold, White' : 'Silver Chrome, Matte Black');
+    setFormSizes(targetCat === 'Boards' || targetCat === 'Laminates' ? '8x4, 10x4, 12x4' : '18 inch');
     setFormThickness(targetCat === 'Boards' ? '18mm' : targetCat === 'Laminates' ? '1mm' : '');
     setFormStock(100);
     setFormUnit(CATEGORY_THEMES[targetCat]?.defaultUnit || 'Units');
