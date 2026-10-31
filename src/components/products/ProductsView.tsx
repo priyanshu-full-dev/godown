@@ -1099,28 +1099,35 @@ export default function ProductsView({
                           {/* EXPANDED ROW ACCORDION: Size-wise Piece Breakdown */}
                           {isExpanded && (
                             <tr className="bg-gradient-to-b from-blue-500/5 via-bg-secondary/80 to-bg-secondary/90 border-b border-glass-border">
-                              <td colSpan={7} className="p-4 sm:p-5">
-                                <div className="flex flex-col gap-4 animate-in fade-in duration-200">
-                                  {/* Top Header inside Expanded Drawer */}
-                                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-glass-border/50">
-                                    <div className="flex items-center gap-2.5">
-                                      <div className="w-8 h-8 rounded-lg bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-500">
-                                        <Boxes size={18} />
+                              <td colSpan={7} className="p-3 sm:p-4">
+                                <div className="flex flex-col gap-3 animate-in fade-in duration-200">
+                                  {/* Compact Top Action Bar without redundant headings */}
+                                  <div className="flex items-center justify-between gap-2">
+                                    {/* Quick Search Shade filter */}
+                                    {productColors.length > 3 ? (
+                                      <div className="relative">
+                                        <input 
+                                          type="text"
+                                          placeholder="Filter color shade..."
+                                          value={colorFilterTerm}
+                                          onChange={(e) => setColorFilterTerm(e.target.value)}
+                                          className="glass-input py-1 px-2.5 pl-7 text-xs w-48 rounded-lg font-normal"
+                                          onClick={(e) => e.stopPropagation()}
+                                        />
+                                        <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
+                                        {colorFilterTerm && (
+                                          <button 
+                                            type="button" 
+                                            onClick={(e) => { e.stopPropagation(); setColorFilterTerm(''); }}
+                                            className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary text-[10px] cursor-pointer"
+                                          >
+                                            ✕
+                                          </button>
+                                        )}
                                       </div>
-                                      <div>
-                                        <div className="flex items-center gap-2">
-                                          <h4 className="font-bold text-text-primary text-sm">
-                                            Size-wise Pieces Breakdown ({p.name})
-                                          </h4>
-                                          <span className="text-[0.65rem] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 font-mono font-bold">
-                                            {productSizes.length} Sizes
-                                          </span>
-                                        </div>
-                                        <p className="text-[0.7rem] text-text-muted">
-                                          Neeche har size ke anusaar available pieces (stock) aur unki valuation di gayi hai
-                                        </p>
-                                      </div>
-                                    </div>
+                                    ) : (
+                                      <div />
+                                    )}
 
                                     {/* Action Shortcuts */}
                                     <div className="flex items-center gap-2">
@@ -1144,43 +1151,7 @@ export default function ProductsView({
                                   </div>
 
                                   {/* COLOR-WISE & SIZE-WISE STOCK REGISTER TABLE */}
-                                  <div className="rounded-xl bg-bg-tertiary/70 border border-glass-border overflow-hidden p-3 sm:p-4">
-                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                                      <div>
-                                        <h5 className="font-bold text-text-primary text-xs flex items-center gap-1.5">
-                                          <Palette size={14} className="text-blue-500" />
-                                          <span>Color-Wise Pieces Register (कौन से Color के कितने Pieces हैं)</span>
-                                        </h5>
-                                        <p className="text-[0.68rem] text-text-muted mt-0.5">
-                                          Har shade ke kitne pieces godown me available hain uska exact breakdown:
-                                        </p>
-                                      </div>
-
-                                      {/* Search filter within shades */}
-                                      {productColors.length > 3 && (
-                                        <div className="relative">
-                                          <input 
-                                            type="text"
-                                            placeholder="Filter color shade..."
-                                            value={colorFilterTerm}
-                                            onChange={(e) => setColorFilterTerm(e.target.value)}
-                                            className="glass-input py-1 px-2.5 pl-7 text-xs w-44 rounded-lg font-normal"
-                                            onClick={(e) => e.stopPropagation()}
-                                          />
-                                          <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
-                                          {colorFilterTerm && (
-                                            <button 
-                                              type="button" 
-                                              onClick={(e) => { e.stopPropagation(); setColorFilterTerm(''); }}
-                                              className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary text-[10px] cursor-pointer"
-                                            >
-                                              ✕
-                                            </button>
-                                          )}
-                                        </div>
-                                      )}
-                                    </div>
-
+                                  <div className="rounded-xl bg-bg-tertiary/70 border border-glass-border overflow-hidden p-2.5 sm:p-3">
                                     {/* Matrix Register Table */}
                                     <div className="overflow-x-auto rounded-lg border border-glass-border/60">
                                       <table className="w-full text-left text-xs border-collapse">
