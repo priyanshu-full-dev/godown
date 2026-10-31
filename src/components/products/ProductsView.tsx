@@ -281,26 +281,6 @@ export default function ProductsView({
   // Expandable Row State
   const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
 
-  // Quick adjust size stock
-  const handleAdjustSizeStock = async (product: Product, sizeToAdjust: string, delta: number) => {
-    const currentBreakdown = getSizeBreakdown(product);
-    const currentCount = currentBreakdown[sizeToAdjust] ?? 0;
-    const newCount = Math.max(0, currentCount + delta);
-
-    const updatedBreakdown = {
-      ...currentBreakdown,
-      [sizeToAdjust]: newCount
-    };
-
-    const newTotalStock = Object.values(updatedBreakdown).reduce((sum, val) => sum + val, 0);
-
-    await onUpdateProduct({
-      ...product,
-      stock: newTotalStock,
-      sizeStocks: updatedBreakdown
-    });
-  };
-
   // Quick adjust exact Color × Size pieces live
   const handleAdjustColorSizeStock = async (
     product: Product,
@@ -960,7 +940,6 @@ export default function ProductsView({
 
                       const productColors = p.colors || [];
                       const isExpanded = expandedProductId === p.id;
-                      const sizeBreakdown = getSizeBreakdown(p);
                       const colorMatrix = getColorSizeBreakdown(p);
 
                       // Filter colors if search active inside drawer
@@ -1164,95 +1143,8 @@ export default function ProductsView({
                                     </div>
                                   </div>
 
-                                  {/* Size Cards Grid (Kon se size ka kitna pieces hai) */}
-                                  <div>
-                                    <div className="flex items-center justify-between mb-2">
-                                      <span className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
-                                        Available Sizes & Piece Counts
-                                      </span>
-                                      <span className="text-[0.65rem] text-text-muted">
-                                        Use + / - to live adjust stock per size
-                                      </span>
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                                      {productSizes.map((sizeStr) => {
-                                        const qty = sizeBreakdown[sizeStr] ?? 0;
-                                        const pct = p.stock > 0 ? Math.round((qty / p.stock) * 100) : 0;
-                                        const sizeValue = qty * p.unitPrice;
-
-                                        return (
-                                          <div
-                                            key={sizeStr}
-                                            className="p-3.5 rounded-xl bg-bg-tertiary/90 border border-glass-border shadow-xs hover:border-blue-500/40 transition-all flex flex-col justify-between"
-                                          >
-                                            <div className="flex items-center justify-between mb-2">
-                                              <span className="px-2.5 py-1 rounded-md bg-blue-500/15 border border-blue-500/30 font-mono font-bold text-xs text-blue-500 dark:text-blue-400">
-                                                Size: {sizeStr}
-                                              </span>
-                                              {p.thickness && (
-                                                <span className="text-[0.65rem] text-text-muted font-mono font-semibold px-1.5 py-0.5 rounded bg-bg-secondary">
-                                                  {p.thickness}
-                                                </span>
-                                              )}
-                                            </div>
-
-                                            {/* Large Piece Count */}
-                                            <div className="flex items-baseline justify-between my-2">
-                                              <div>
-                                                <span className="text-2xl font-bold font-mono text-text-primary">
-                                                  {qty.toLocaleString('en-IN')}
-                                                </span>
-                                                <span className="text-xs text-text-muted ml-1.5 font-medium">
-                                                  {unitLabel}
-                                                </span>
-                                              </div>
-
-                                              {/* Live + / - Buttons */}
-                                              <div className="flex items-center gap-1.5">
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handleAdjustSizeStock(p, sizeStr, -1)}
-                                                  disabled={qty <= 0}
-                                                  className="w-7 h-7 rounded-lg bg-bg-secondary hover:bg-rose-500/20 text-text-muted hover:text-rose-500 border border-glass-border flex items-center justify-center text-sm font-bold transition-colors disabled:opacity-30 cursor-pointer"
-                                                  title="Minus 1 Piece"
-                                                >
-                                                  -
-                                                </button>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => handleAdjustSizeStock(p, sizeStr, 1)}
-                                                  className="w-7 h-7 rounded-lg bg-bg-secondary hover:bg-emerald-500/20 text-text-muted hover:text-emerald-500 border border-glass-border flex items-center justify-center text-sm font-bold transition-colors cursor-pointer"
-                                                  title="Add 1 Piece"
-                                                >
-                                                  +
-                                                </button>
-                                              </div>
-                                            </div>
-
-                                            {/* Progress bar of stock share */}
-                                            <div className="w-full h-1.5 rounded-full bg-bg-secondary overflow-hidden my-1">
-                                              <div 
-                                                className="h-full bg-blue-500 rounded-full transition-all duration-300"
-                                                style={{ width: `${Math.min(100, Math.max(5, pct))}%` }}
-                                              />
-                                            </div>
-
-                                            {/* Footer Info */}
-                                            <div className="mt-2 pt-2 border-t border-glass-border/40 flex items-center justify-between text-[0.68rem] text-text-muted font-mono">
-                                              <span>{pct}% share</span>
-                                              <span className="font-semibold text-text-secondary">
-                                                ₹{sizeValue.toLocaleString('en-IN')}
-                                              </span>
-                                            </div>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-
                                   {/* COLOR-WISE & SIZE-WISE STOCK REGISTER TABLE */}
-                                  <div className="rounded-xl bg-bg-tertiary/70 border border-glass-border overflow-hidden p-3 sm:p-4 mt-1">
+                                  <div className="rounded-xl bg-bg-tertiary/70 border border-glass-border overflow-hidden p-3 sm:p-4">
                                     <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                                       <div>
                                         <h5 className="font-bold text-text-primary text-xs flex items-center gap-1.5">
