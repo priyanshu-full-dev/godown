@@ -836,13 +836,13 @@ export default function ProductsView({
           <div className="glass-panel p-2 sm:p-2.5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
             {/* Search Input */}
             <div className="relative flex-1">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
               <input
                 type="text"
                 placeholder={`Search in ${selectedCategory} (name, color, size, SKU)...`}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="glass-input pl-8 pr-3 py-1.5 text-xs w-full rounded-lg"
+                className="glass-input !pl-9 pr-8 py-1.5 text-xs w-full rounded-lg"
               />
               {searchTerm && (
                 <button 
@@ -1117,15 +1117,15 @@ export default function ProductsView({
                                     {/* Quick Search Shade filter */}
                                     {productColors.length > 3 ? (
                                       <div className="relative">
+                                        <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
                                         <input 
                                           type="text"
                                           placeholder="Filter color shade..."
                                           value={colorFilterTerm}
                                           onChange={(e) => setColorFilterTerm(e.target.value)}
-                                          className="glass-input py-1 px-2.5 pl-7 text-xs w-48 rounded-lg font-normal"
+                                          className="glass-input py-1.5 !pl-8 pr-7 text-xs w-48 rounded-lg font-normal"
                                           onClick={(e) => e.stopPropagation()}
                                         />
-                                        <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
                                         {colorFilterTerm && (
                                           <button 
                                             type="button" 

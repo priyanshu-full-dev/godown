@@ -695,13 +695,13 @@ export default function AttendanceView({
 
           {/* Search Bar - right beside the Calendar icon in the available space */}
           <div className="relative min-w-0 flex-1">
-            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
             <input
               type="text"
               placeholder="Search staff..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-bg-tertiary border border-glass-border rounded-lg pl-7 pr-6 py-1 text-xs text-text-primary placeholder:text-text-muted outline-none focus:border-blue-500 transition-colors"
+              className="w-full bg-bg-tertiary border border-glass-border rounded-lg pl-8 pr-6 py-1 text-xs text-text-primary placeholder:text-text-muted outline-none focus:border-blue-500 transition-colors"
             />
             {searchTerm && (
               <button
