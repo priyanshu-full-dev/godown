@@ -7,6 +7,7 @@ export interface Product {
   size: string;
   sizes?: string[];
   sizeStocks?: Record<string, number>;
+  colorSizeStocks?: Record<string, Record<string, number>>;
   colors?: string[];
   stock: number;
   unit?: string;

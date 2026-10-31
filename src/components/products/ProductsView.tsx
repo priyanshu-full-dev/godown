@@ -203,6 +203,48 @@ export function getSizeBreakdown(product: Product): Record<string, number> {
   return result;
 }
 
+// Helper to get piece counts for each color and each size (Matrix register)
+export function getColorSizeBreakdown(product: Product): Record<string, Record<string, number>> {
+  const sizes = (product.sizes && product.sizes.length > 0)
+    ? product.sizes
+    : (product.size ? product.size.split(',').map(s => s.trim()).filter(Boolean) : ['Standard']);
+
+  const colors = (product.colors && product.colors.length > 0)
+    ? product.colors
+    : ['Standard'];
+
+  if (product.colorSizeStocks && Object.keys(product.colorSizeStocks).length > 0) {
+    const res: Record<string, Record<string, number>> = {};
+    colors.forEach(col => {
+      res[col] = {};
+      sizes.forEach(sz => {
+        res[col][sz] = product.colorSizeStocks?.[col]?.[sz] ?? 0;
+      });
+    });
+    return res;
+  }
+
+  // Fallback: If not explicitly set, distribute size pieces among colors
+  const sizeBreakdown = getSizeBreakdown(product);
+  const res: Record<string, Record<string, number>> = {};
+
+  colors.forEach((col, cIdx) => {
+    res[col] = {};
+    sizes.forEach(sz => {
+      const szTotal = sizeBreakdown[sz] ?? 0;
+      if (colors.length === 1) {
+        res[col][sz] = szTotal;
+      } else {
+        const base = Math.floor(szTotal / colors.length);
+        const remainder = szTotal % colors.length;
+        res[col][sz] = base + (cIdx < remainder ? 1 : 0);
+      }
+    });
+  });
+
+  return res;
+}
+
 export default function ProductsView({
   products,
   onAddProduct,
@@ -258,6 +300,54 @@ export default function ProductsView({
       sizeStocks: updatedBreakdown
     });
   };
+
+  // Quick adjust exact Color × Size pieces live
+  const handleAdjustColorSizeStock = async (
+    product: Product,
+    colorName: string,
+    sizeName: string,
+    delta: number
+  ) => {
+    const currentMatrix = getColorSizeBreakdown(product);
+    const currentColorStocks = currentMatrix[colorName] || {};
+    const currentCount = currentColorStocks[sizeName] ?? 0;
+    const newCount = Math.max(0, currentCount + delta);
+
+    const updatedMatrix = {
+      ...currentMatrix,
+      [colorName]: {
+        ...currentColorStocks,
+        [sizeName]: newCount
+      }
+    };
+
+    // Recompute sizeStocks and total stock
+    const newSizeStocks: Record<string, number> = {};
+    let newTotalStock = 0;
+
+    const sizes = (product.sizes && product.sizes.length > 0)
+      ? product.sizes
+      : (product.size ? product.size.split(',').map(s => s.trim()).filter(Boolean) : ['Standard']);
+
+    sizes.forEach(sz => {
+      let szSum = 0;
+      Object.keys(updatedMatrix).forEach(col => {
+        szSum += updatedMatrix[col]?.[sz] ?? 0;
+      });
+      newSizeStocks[sz] = szSum;
+      newTotalStock += szSum;
+    });
+
+    await onUpdateProduct({
+      ...product,
+      stock: newTotalStock,
+      sizeStocks: newSizeStocks,
+      colorSizeStocks: updatedMatrix
+    });
+  };
+
+  // Color filter within expanded drawer
+  const [colorFilterTerm, setColorFilterTerm] = useState('');
 
   // Group products by category
   const categoryStats = useMemo(() => {
@@ -871,6 +961,12 @@ export default function ProductsView({
                       const productColors = p.colors || [];
                       const isExpanded = expandedProductId === p.id;
                       const sizeBreakdown = getSizeBreakdown(p);
+                      const colorMatrix = getColorSizeBreakdown(p);
+
+                      // Filter colors if search active inside drawer
+                      const displayedColors = productColors.filter((c) =>
+                        colorFilterTerm ? c.toLowerCase().includes(colorFilterTerm.toLowerCase().trim()) : true
+                      );
 
                       return (
                         <React.Fragment key={p.id}>
@@ -1155,65 +1251,206 @@ export default function ProductsView({
                                     </div>
                                   </div>
 
-                                  {/* Bottom Section: Colors & Specs summary */}
-                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
-                                    {/* Color Finishes Breakdown */}
-                                    <div className="p-3 rounded-xl bg-bg-tertiary/60 border border-glass-border">
-                                      <span className="text-[0.68rem] font-semibold text-text-muted uppercase tracking-wider block mb-2">
-                                        Available Color Shades ({productColors.length})
-                                      </span>
-                                      {productColors.length > 0 ? (
-                                        <div className="flex items-center gap-2 flex-wrap">
-                                          {productColors.map((colorName) => {
-                                            const cStyle = getColorStyle(colorName);
-                                            return (
-                                              <div
-                                                key={colorName}
-                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-bg-secondary border border-glass-border text-xs text-text-secondary"
-                                              >
-                                                <span
-                                                  style={{ backgroundColor: cStyle.backgroundColor }}
-                                                  className={`w-3 h-3 rounded-full ${cStyle.className}`}
-                                                />
-                                                <span className="font-medium text-[0.7rem]">{colorName}</span>
-                                              </div>
-                                            );
-                                          })}
+                                  {/* COLOR-WISE & SIZE-WISE STOCK REGISTER TABLE */}
+                                  <div className="rounded-xl bg-bg-tertiary/70 border border-glass-border overflow-hidden p-3 sm:p-4 mt-1">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                      <div>
+                                        <h5 className="font-bold text-text-primary text-xs flex items-center gap-1.5">
+                                          <Palette size={14} className="text-blue-500" />
+                                          <span>Color-Wise Pieces Register (कौन से Color के कितने Pieces हैं)</span>
+                                        </h5>
+                                        <p className="text-[0.68rem] text-text-muted mt-0.5">
+                                          Har shade ke kitne pieces godown me available hain uska exact breakdown:
+                                        </p>
+                                      </div>
+
+                                      {/* Search filter within shades */}
+                                      {productColors.length > 3 && (
+                                        <div className="relative">
+                                          <input 
+                                            type="text"
+                                            placeholder="Filter color shade..."
+                                            value={colorFilterTerm}
+                                            onChange={(e) => setColorFilterTerm(e.target.value)}
+                                            className="glass-input py-1 px-2.5 pl-7 text-xs w-44 rounded-lg font-normal"
+                                            onClick={(e) => e.stopPropagation()}
+                                          />
+                                          <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted" />
+                                          {colorFilterTerm && (
+                                            <button 
+                                              type="button" 
+                                              onClick={(e) => { e.stopPropagation(); setColorFilterTerm(''); }}
+                                              className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary text-[10px] cursor-pointer"
+                                            >
+                                              ✕
+                                            </button>
+                                          )}
                                         </div>
-                                      ) : (
-                                        <span className="text-xs text-text-muted">Standard finish only</span>
                                       )}
                                     </div>
 
-                                    {/* Specs & Inventory Summary */}
-                                    <div className="p-3 rounded-xl bg-bg-tertiary/60 border border-glass-border flex flex-col justify-between">
-                                      <span className="text-[0.68rem] font-semibold text-text-muted uppercase tracking-wider block mb-1">
-                                        Batch & Valuation Overview
-                                      </span>
-                                      <div className="grid grid-cols-3 gap-2 text-center my-1">
-                                        <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
-                                          <span className="text-[0.62rem] text-text-muted block">Total Pieces</span>
-                                          <span className="text-sm font-bold font-mono text-text-primary">
-                                            {p.stock} {unitLabel}
-                                          </span>
-                                        </div>
-                                        <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
-                                          <span className="text-[0.62rem] text-text-muted block">Rate / Piece</span>
-                                          <span className="text-sm font-bold font-mono text-text-primary">
-                                            ₹{p.unitPrice.toLocaleString('en-IN')}
-                                          </span>
-                                        </div>
-                                        <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
-                                          <span className="text-[0.62rem] text-text-muted block">Total Value</span>
-                                          <span className="text-sm font-bold font-mono text-emerald-500">
-                                            ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
-                                          </span>
-                                        </div>
+                                    {/* Matrix Register Table */}
+                                    <div className="overflow-x-auto rounded-lg border border-glass-border/60">
+                                      <table className="w-full text-left text-xs border-collapse">
+                                        <thead>
+                                          <tr className="bg-bg-secondary/90 border-b border-glass-border/60 text-[0.65rem] font-semibold text-text-muted uppercase">
+                                            <th className="py-2.5 px-3 min-w-[160px]">Color / Shade Name</th>
+                                            {productSizes.map((sz) => (
+                                              <th key={sz} className="py-2.5 px-3 text-center min-w-[110px] font-mono font-bold text-blue-400">
+                                                Size: {sz}
+                                              </th>
+                                            ))}
+                                            <th className="py-2.5 px-3 text-right min-w-[110px]">Total Color Pieces</th>
+                                            <th className="py-2.5 px-3 text-right min-w-[90px]">Value (₹)</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-glass-border/30">
+                                          {displayedColors.length === 0 ? (
+                                            <tr>
+                                              <td colSpan={productSizes.length + 3} className="py-4 text-center text-text-muted text-xs">
+                                                No color matching &quot;{colorFilterTerm}&quot; found
+                                              </td>
+                                            </tr>
+                                          ) : (
+                                            displayedColors.map((colName) => {
+                                              const cStyle = getColorStyle(colName);
+                                              const colStocks = colorMatrix[colName] || {};
+                                              const totalPiecesForColor = productSizes.reduce(
+                                                (sum, sz) => sum + (colStocks[sz] ?? 0), 
+                                                0
+                                              );
+                                              const colorValuation = totalPiecesForColor * p.unitPrice;
+
+                                              return (
+                                                <tr key={colName} className="hover:bg-bg-secondary/50 transition-colors">
+                                                  {/* Color Name & Swatch */}
+                                                  <td className="py-2 px-3">
+                                                    <div className="flex items-center gap-2">
+                                                      <span 
+                                                        style={{ backgroundColor: cStyle.backgroundColor }}
+                                                        className={`w-4 h-4 rounded-full shadow-2xs shrink-0 ${cStyle.className}`}
+                                                      />
+                                                      <span className="font-semibold text-text-primary text-xs">
+                                                        {colName}
+                                                      </span>
+                                                    </div>
+                                                  </td>
+
+                                                  {/* Size Columns with Live Pieces Counter */}
+                                                  {productSizes.map((sz) => {
+                                                    const qty = colStocks[sz] ?? 0;
+                                                    return (
+                                                      <td key={sz} className="py-2 px-3 text-center">
+                                                        <div className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-md bg-bg-secondary border border-glass-border shadow-2xs">
+                                                          <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                              e.stopPropagation();
+                                                              handleAdjustColorSizeStock(p, colName, sz, -1);
+                                                            }}
+                                                            disabled={qty <= 0}
+                                                            className="w-4 h-4 rounded text-text-muted hover:text-rose-500 hover:bg-rose-500/20 disabled:opacity-20 flex items-center justify-center text-xs font-bold cursor-pointer transition-colors"
+                                                            title={`Minus 1 pc of ${colName} (${sz})`}
+                                                          >
+                                                            -
+                                                          </button>
+                                                          <span className={`font-mono font-bold text-xs min-w-[24px] text-center ${qty === 0 ? 'text-text-muted/40 font-normal' : 'text-text-primary'}`}>
+                                                            {qty}
+                                                          </span>
+                                                          <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                              e.stopPropagation();
+                                                              handleAdjustColorSizeStock(p, colName, sz, 1);
+                                                            }}
+                                                            className="w-4 h-4 rounded text-text-muted hover:text-emerald-500 hover:bg-emerald-500/20 flex items-center justify-center text-xs font-bold cursor-pointer transition-colors"
+                                                            title={`Add 1 pc of ${colName} (${sz})`}
+                                                          >
+                                                            +
+                                                          </button>
+                                                        </div>
+                                                      </td>
+                                                    );
+                                                  })}
+
+                                                  {/* Total Pieces for this Color */}
+                                                  <td className="py-2 px-3 text-right">
+                                                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold font-mono border ${
+                                                      totalPiecesForColor > 0 
+                                                        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20' 
+                                                        : 'bg-rose-500/15 text-rose-400 border-rose-500/20'
+                                                    }`}>
+                                                      {totalPiecesForColor} {unitLabel}
+                                                    </span>
+                                                  </td>
+
+                                                  {/* Color Value */}
+                                                  <td className="py-2 px-3 text-right font-mono font-semibold text-text-secondary text-xs">
+                                                    ₹{colorValuation.toLocaleString('en-IN')}
+                                                  </td>
+                                                </tr>
+                                              );
+                                            })
+                                          )}
+                                        </tbody>
+
+                                        {/* Register Grand Total Row */}
+                                        <tfoot className="bg-bg-secondary/95 border-t-2 border-glass-border font-bold">
+                                          <tr>
+                                            <td className="py-2.5 px-3 font-semibold text-text-primary text-xs">
+                                              Total Across All Shades:
+                                            </td>
+                                            {productSizes.map((sz) => {
+                                              const szTotal = Object.keys(colorMatrix).reduce(
+                                                (sum, c) => sum + (colorMatrix[c]?.[sz] ?? 0), 
+                                                0
+                                              );
+                                              return (
+                                                <td key={sz} className="py-2.5 px-3 text-center font-mono text-blue-400 text-xs">
+                                                  {szTotal} {unitLabel}
+                                                </td>
+                                              );
+                                            })}
+                                            <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
+                                              {p.stock} {unitLabel}
+                                            </td>
+                                            <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
+                                              ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
+                                            </td>
+                                          </tr>
+                                        </tfoot>
+                                      </table>
+                                    </div>
+                                  </div>
+
+                                  {/* Specs & Inventory Summary */}
+                                  <div className="p-3.5 rounded-xl bg-bg-tertiary/60 border border-glass-border flex flex-col justify-between">
+                                    <span className="text-[0.68rem] font-semibold text-text-muted uppercase tracking-wider block mb-1">
+                                      Batch & Valuation Overview
+                                    </span>
+                                    <div className="grid grid-cols-3 gap-2 text-center my-1">
+                                      <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
+                                        <span className="text-[0.62rem] text-text-muted block">Total Pieces</span>
+                                        <span className="text-sm font-bold font-mono text-text-primary">
+                                          {p.stock} {unitLabel}
+                                        </span>
                                       </div>
-                                      <div className="flex items-center justify-between text-[0.65rem] text-text-muted font-mono mt-1">
-                                        <span>Location: {p.branch || 'Delhi Godown'}</span>
-                                        <span>Min Threshold: {p.minStock} {unitLabel}</span>
+                                      <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
+                                        <span className="text-[0.62rem] text-text-muted block">Rate / Piece</span>
+                                        <span className="text-sm font-bold font-mono text-text-primary">
+                                          ₹{p.unitPrice.toLocaleString('en-IN')}
+                                        </span>
                                       </div>
+                                      <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
+                                        <span className="text-[0.62rem] text-text-muted block">Total Value</span>
+                                        <span className="text-sm font-bold font-mono text-emerald-500">
+                                          ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[0.65rem] text-text-muted font-mono mt-1">
+                                      <span>Godown Location: {p.branch || 'Delhi Godown'}</span>
+                                      <span>Min Threshold: {p.minStock} {unitLabel}</span>
                                     </div>
                                   </div>
                                 </div>

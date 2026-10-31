@@ -12,6 +12,7 @@ interface ProductResponse {
   size: string;
   sizes: string[];
   sizeStocks?: Record<string, number>;
+  colorSizeStocks?: Record<string, Record<string, number>>;
   colors: string[];
   stock: number;
   unit: string;
@@ -63,6 +64,7 @@ export async function GET() {
         size: sizesArray.length > 0 ? sizesArray[0] : (doc.size || ''),
         sizes: sizesArray,
         sizeStocks: doc.sizeStocks || {},
+        colorSizeStocks: doc.colorSizeStocks || {},
         colors: Array.isArray(doc.colors) ? doc.colors : (doc.colors ? [doc.colors] : []),
         stock: doc.stock,
         unit: doc.unit || 'Units',
@@ -97,6 +99,7 @@ export async function POST(req: Request) {
       size, 
       sizes,
       sizeStocks,
+      colorSizeStocks,
       colors,
       stock, 
       unit,
@@ -140,6 +143,7 @@ export async function POST(req: Request) {
       size: primarySize,
       sizes: normalizedSizes,
       sizeStocks: sizeStocks || {},
+      colorSizeStocks: colorSizeStocks || {},
       colors: normalizedColors,
       stock: Number(stock) || 0,
       unit: unit?.trim() || 'Units',
@@ -160,6 +164,7 @@ export async function POST(req: Request) {
         size: created.size,
         sizes: created.sizes,
         sizeStocks: created.sizeStocks || {},
+        colorSizeStocks: created.colorSizeStocks || {},
         colors: created.colors,
         stock: created.stock,
         unit: created.unit,
@@ -193,6 +198,7 @@ export async function PUT(req: Request) {
       size, 
       sizes,
       sizeStocks,
+      colorSizeStocks,
       colors,
       stock, 
       unit,
@@ -229,6 +235,7 @@ export async function PUT(req: Request) {
         ...(primarySize !== undefined && { size: primarySize }),
         ...(normalizedSizes !== undefined && { sizes: normalizedSizes }),
         ...(sizeStocks !== undefined && { sizeStocks }),
+        ...(colorSizeStocks !== undefined && { colorSizeStocks }),
         ...(normalizedColors !== undefined && { colors: normalizedColors }),
         stock: Number(stock) ?? 0,
         unit: unit?.trim() || 'Units',
@@ -258,6 +265,7 @@ export async function PUT(req: Request) {
         size: updated.size,
         sizes: updated.sizes,
         sizeStocks: updated.sizeStocks || {},
+        colorSizeStocks: updated.colorSizeStocks || {},
         colors: updated.colors,
         stock: updated.stock,
         unit: updated.unit,
