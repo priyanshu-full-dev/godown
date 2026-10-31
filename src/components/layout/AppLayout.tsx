@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { 
   Package, 
   Menu, 
@@ -11,21 +13,22 @@ import {
   UserCheck
 } from 'lucide-react';
 
-interface NavigationItem {
+export interface NavigationItem {
   id: string;
   label: string;
   icon: React.ComponentType<{ className?: string; size?: number }>;
+  href: string;
 }
 
 interface AppLayoutProps {
-  activeTab: string;
-  setActiveTab: (tab: string) => void;
+  activeTab?: string;
+  setActiveTab?: (tab: string) => void;
   children: React.ReactNode;
 }
 
-const NAV_ITEMS: NavigationItem[] = [
-  { id: 'attendance', label: 'Employee Attendance', icon: UserCheck },
-  { id: 'products', label: 'Products', icon: Package },
+export const NAV_ITEMS: NavigationItem[] = [
+  { id: 'attendance', label: 'Employee Attendance', icon: UserCheck, href: '/attendance' },
+  { id: 'products', label: 'Products', icon: Package, href: '/products' },
 ];
 
 export default function AppLayout({ 
@@ -35,6 +38,20 @@ export default function AppLayout({
 }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const pathname = usePathname();
+
+  // Determine active item from current route or props fallback
+  const getActiveItemId = () => {
+    if (pathname) {
+      if (pathname.startsWith('/products')) return 'products';
+      if (pathname.startsWith('/attendance')) return 'attendance';
+      const matched = NAV_ITEMS.find(item => item.href === pathname || (item.href !== '/' && pathname.startsWith(item.href)));
+      if (matched) return matched.id;
+    }
+    return activeTab || 'products';
+  };
+
+  const currentTab = getActiveItemId();
 
   useEffect(() => {
     const savedTheme = (localStorage.getItem('theme') as 'dark' | 'light') || 'dark';
@@ -61,13 +78,8 @@ export default function AppLayout({
   };
 
   const getPageTitle = () => {
-    const activeItem = NAV_ITEMS.find(item => item.id === activeTab);
+    const activeItem = NAV_ITEMS.find(item => item.id === currentTab);
     return activeItem ? activeItem.label : 'Warehouse Management';
-  };
-
-  const handleNavClick = (tabId: string) => {
-    setActiveTab(tabId);
-    setMobileMenuOpen(false);
   };
 
   const formattedDate = new Date().toLocaleDateString('en-IN', {
@@ -81,19 +93,23 @@ export default function AppLayout({
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[260px_1fr] bg-bg-primary text-text-primary font-sans antialiased print:block print:w-full print:bg-white print:text-black">
       {/* Sidebar - Desktop */}
       <aside className="hidden lg:flex flex-col gap-8 w-[260px] h-screen bg-bg-secondary/70 backdrop-blur-xl border-r border-glass-border p-6 z-10 sticky top-0 print:hidden">
-        <div className="flex items-center gap-3 p-2">
-          <Package className="text-blue-500" size={24} />
+        <Link href="/products" className="flex items-center gap-3 p-2 group">
+          <Package className="text-blue-500 group-hover:scale-105 transition-transform" size={24} />
           <span className="text-lg font-bold tracking-wider text-text-primary">GODOWN</span>
-        </div>
+        </Link>
 
         <nav className="flex flex-col gap-1.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const isActive = activeTab === item.id;
+            const isActive = currentTab === item.id;
             return (
-              <button
+              <Link
                 key={item.id}
-                onClick={() => handleNavClick(item.id)}
+                href={item.href}
+                onClick={() => {
+                  if (setActiveTab) setActiveTab(item.id);
+                  setMobileMenuOpen(false);
+                }}
                 className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg font-medium text-sm transition-colors text-left ${
                   isActive 
                     ? 'bg-blue-600/10 text-blue-400 font-semibold border-l-2 border-blue-500 rounded-l-none' 
@@ -102,7 +118,7 @@ export default function AppLayout({
               >
                 <Icon size={18} className={isActive ? 'text-blue-400' : ''} />
                 <span>{item.label}</span>
-              </button>
+              </Link>
             );
           })}
         </nav>
@@ -178,10 +194,10 @@ export default function AppLayout({
           }`}
         >
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
+            <Link href="/products" onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-2.5">
               <Package className="text-blue-500" size={24} />
               <span className="text-lg font-bold tracking-wider text-text-primary">GODOWN</span>
-            </div>
+            </Link>
             <button 
               className="text-text-muted hover:text-text-primary p-1.5 rounded-lg hover:bg-white/5 cursor-pointer" 
               onClick={() => setMobileMenuOpen(false)}
@@ -194,11 +210,15 @@ export default function AppLayout({
           <nav className="flex flex-col gap-1.5 mt-2">
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
-              const isActive = activeTab === item.id;
+              const isActive = currentTab === item.id;
               return (
-                <button
+                <Link
                   key={item.id}
-                  onClick={() => handleNavClick(item.id)}
+                  href={item.href}
+                  onClick={() => {
+                    if (setActiveTab) setActiveTab(item.id);
+                    setMobileMenuOpen(false);
+                  }}
                   className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg font-medium text-sm transition-colors text-left ${
                     isActive 
                       ? 'bg-blue-600/10 text-blue-400 font-semibold border-l-2 border-blue-500 rounded-l-none' 
@@ -207,7 +227,7 @@ export default function AppLayout({
                 >
                   <Icon size={18} className={isActive ? 'text-blue-400' : ''} />
                   <span>{item.label}</span>
-                </button>
+                </Link>
               );
             })}
           </nav>
