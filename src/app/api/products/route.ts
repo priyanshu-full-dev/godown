@@ -11,6 +11,7 @@ interface ProductResponse {
   thickness: string;
   size: string;
   sizes: string[];
+  sizeStocks?: Record<string, number>;
   colors: string[];
   stock: number;
   unit: string;
@@ -61,6 +62,7 @@ export async function GET() {
         thickness: doc.thickness || '',
         size: sizesArray.length > 0 ? sizesArray[0] : (doc.size || ''),
         sizes: sizesArray,
+        sizeStocks: doc.sizeStocks || {},
         colors: Array.isArray(doc.colors) ? doc.colors : (doc.colors ? [doc.colors] : []),
         stock: doc.stock,
         unit: doc.unit || 'Units',
@@ -94,6 +96,7 @@ export async function POST(req: Request) {
       thickness, 
       size, 
       sizes,
+      sizeStocks,
       colors,
       stock, 
       unit,
@@ -136,6 +139,7 @@ export async function POST(req: Request) {
       thickness: thickness?.trim() || '',
       size: primarySize,
       sizes: normalizedSizes,
+      sizeStocks: sizeStocks || {},
       colors: normalizedColors,
       stock: Number(stock) || 0,
       unit: unit?.trim() || 'Units',
@@ -155,6 +159,7 @@ export async function POST(req: Request) {
         thickness: created.thickness,
         size: created.size,
         sizes: created.sizes,
+        sizeStocks: created.sizeStocks || {},
         colors: created.colors,
         stock: created.stock,
         unit: created.unit,
@@ -187,6 +192,7 @@ export async function PUT(req: Request) {
       thickness, 
       size, 
       sizes,
+      sizeStocks,
       colors,
       stock, 
       unit,
@@ -222,6 +228,7 @@ export async function PUT(req: Request) {
         thickness: thickness ?? '',
         ...(primarySize !== undefined && { size: primarySize }),
         ...(normalizedSizes !== undefined && { sizes: normalizedSizes }),
+        ...(sizeStocks !== undefined && { sizeStocks }),
         ...(normalizedColors !== undefined && { colors: normalizedColors }),
         stock: Number(stock) ?? 0,
         unit: unit?.trim() || 'Units',
@@ -250,6 +257,7 @@ export async function PUT(req: Request) {
         thickness: updated.thickness,
         size: updated.size,
         sizes: updated.sizes,
+        sizeStocks: updated.sizeStocks || {},
         colors: updated.colors,
         stock: updated.stock,
         unit: updated.unit,

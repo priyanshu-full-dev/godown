@@ -6,6 +6,7 @@ export interface Product {
   thickness: string;
   size: string;
   sizes?: string[];
+  sizeStocks?: Record<string, number>;
   colors?: string[];
   stock: number;
   unit?: string;

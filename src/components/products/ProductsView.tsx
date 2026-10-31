@@ -14,6 +14,7 @@ import {
   Layers,
   ArrowLeft,
   ChevronRight,
+  ChevronDown,
   Boxes,
   Palette,
   Maximize2
@@ -165,6 +166,43 @@ function getColorStyle(colorName: string): { backgroundColor: string; className:
 const COMMON_SIZE_PRESETS = ['8x4', '10x4', '12x4', '8ft x 4ft', '10ft x 4ft', '12ft x 4ft', '18 inch', '10 kg', '5 Litre'];
 const COMMON_COLOR_PRESETS = ['Bright Silver', 'Champagne Gold', 'Snow White', 'Jet Black', 'Bright Red', 'Fine Copper', 'Burmese Teak', 'Sea Blue'];
 
+// Helper to get piece counts for each size
+export function getSizeBreakdown(product: Product): Record<string, number> {
+  const sizes = (product.sizes && product.sizes.length > 0)
+    ? product.sizes
+    : (product.size ? product.size.split(',').map(s => s.trim()).filter(Boolean) : ['Standard']);
+
+  if (product.sizeStocks && Object.keys(product.sizeStocks).length > 0) {
+    const res: Record<string, number> = {};
+    sizes.forEach(s => {
+      res[s] = product.sizeStocks?.[s] ?? 0;
+    });
+    return res;
+  }
+
+  // Auto-distribute total stock deterministically across available sizes
+  const total = product.stock;
+  if (sizes.length === 0) return { Standard: total };
+  if (sizes.length === 1) return { [sizes[0]]: total };
+
+  // Common warehouse stock distribution ratios
+  const ratios = sizes.length === 3 ? [0.45, 0.35, 0.2] : sizes.map(() => 1 / sizes.length);
+  const result: Record<string, number> = {};
+  let allocated = 0;
+
+  sizes.forEach((s, idx) => {
+    if (idx === sizes.length - 1) {
+      result[s] = Math.max(0, total - allocated);
+    } else {
+      const share = Math.round(total * ratios[idx]);
+      result[s] = share;
+      allocated += share;
+    }
+  });
+
+  return result;
+}
+
 export default function ProductsView({
   products,
   onAddProduct,
@@ -197,6 +235,29 @@ export default function ProductsView({
 
   // Delete Confirmation State
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
+
+  // Expandable Row State
+  const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
+
+  // Quick adjust size stock
+  const handleAdjustSizeStock = async (product: Product, sizeToAdjust: string, delta: number) => {
+    const currentBreakdown = getSizeBreakdown(product);
+    const currentCount = currentBreakdown[sizeToAdjust] ?? 0;
+    const newCount = Math.max(0, currentCount + delta);
+
+    const updatedBreakdown = {
+      ...currentBreakdown,
+      [sizeToAdjust]: newCount
+    };
+
+    const newTotalStock = Object.values(updatedBreakdown).reduce((sum, val) => sum + val, 0);
+
+    await onUpdateProduct({
+      ...product,
+      stock: newTotalStock,
+      sizeStocks: updatedBreakdown
+    });
+  };
 
   // Group products by category
   const categoryStats = useMemo(() => {
@@ -808,119 +869,358 @@ export default function ProductsView({
                         : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
 
                       const productColors = p.colors || [];
+                      const isExpanded = expandedProductId === p.id;
+                      const sizeBreakdown = getSizeBreakdown(p);
 
                       return (
-                        <tr 
-                          key={p.id}
-                          className="hover:bg-bg-tertiary/40 transition-colors"
-                        >
-                          {/* Name & SKU */}
-                          <td className="py-3 px-3">
-                            <div className="flex flex-col">
-                              <span className="font-semibold text-text-primary text-xs">{p.name}</span>
-                              <span className="text-[0.65rem] font-mono text-text-muted mt-0.5">{p.code}</span>
-                            </div>
-                          </td>
-
-                          {/* Available Colors as CIRCLES */}
-                          <td className="py-3 px-3">
-                            {productColors.length > 0 ? (
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                {productColors.map((colorName) => {
-                                  const colStyle = getColorStyle(colorName);
-                                  return (
-                                    <div 
-                                      key={colorName} 
-                                      className="group/tip relative flex items-center"
-                                    >
-                                      {/* Circle Swatch */}
-                                      <span 
-                                        style={{ backgroundColor: colStyle.backgroundColor }}
-                                        className={`w-5 h-5 rounded-full shadow-xs cursor-pointer transition-transform hover:scale-125 ${colStyle.className}`}
-                                      />
-                                      {/* Tooltip on Hover */}
-                                      <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover/tip:block px-2 py-0.5 text-[0.62rem] font-semibold text-white bg-slate-900 dark:bg-slate-800 rounded shadow-md whitespace-nowrap z-30 pointer-events-none border border-slate-700">
-                                        {colorName}
-                                      </span>
-                                    </div>
-                                  );
-                                })}
-                                <span className="text-[0.65rem] text-text-muted font-medium ml-1">
-                                  ({productColors.length})
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-1.5 text-text-muted">
-                                <span className="w-4 h-4 rounded-full bg-slate-300 dark:bg-slate-700 border border-glass-border inline-block" />
-                                <span className="text-[0.65rem]">Standard</span>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Available Sizes (Multiple sizes chip tags) */}
-                          <td className="py-3 px-3">
-                            <div className="flex flex-col gap-1">
-                              {productSizes.length > 0 ? (
-                                <div className="flex items-center gap-1 flex-wrap">
-                                  {productSizes.map((sizeStr) => (
-                                    <span 
-                                      key={sizeStr}
-                                      className="px-2 py-0.5 rounded-md bg-bg-tertiary border border-glass-border font-mono text-[0.68rem] font-bold text-text-primary shadow-2xs"
-                                    >
-                                      {sizeStr}
+                        <React.Fragment key={p.id}>
+                          <tr 
+                            onClick={() => setExpandedProductId(isExpanded ? null : p.id)}
+                            className={`cursor-pointer transition-colors border-b border-glass-border/40 select-none ${
+                              isExpanded 
+                                ? 'bg-blue-500/10 dark:bg-blue-500/15' 
+                                : 'hover:bg-bg-tertiary/60'
+                            }`}
+                          >
+                            {/* Name & SKU with Expand Chevron */}
+                            <td className="py-3 px-3">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setExpandedProductId(isExpanded ? null : p.id);
+                                  }}
+                                  className="p-1 rounded-md text-text-muted hover:text-blue-500 hover:bg-blue-500/10 transition-colors"
+                                  title={isExpanded ? "Collapse Details" : "Expand Size & Pieces Details"}
+                                >
+                                  <ChevronDown 
+                                    size={15} 
+                                    className={`transition-transform duration-200 ${isExpanded ? 'rotate-180 text-blue-500' : ''}`} 
+                                  />
+                                </button>
+                                <div className="flex flex-col">
+                                  <span className="font-semibold text-text-primary text-xs hover:text-blue-500 transition-colors">
+                                    {p.name}
+                                  </span>
+                                  <div className="flex items-center gap-1.5 mt-0.5">
+                                    <span className="text-[0.65rem] font-mono text-text-muted">{p.code}</span>
+                                    <span className="text-[0.6rem] px-1.5 py-0.2 rounded bg-bg-secondary text-text-muted font-medium border border-glass-border/50">
+                                      {productSizes.length} {productSizes.length === 1 ? 'Size' : 'Sizes'}
                                     </span>
-                                  ))}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* Available Colors as CIRCLES */}
+                            <td className="py-3 px-3">
+                              {productColors.length > 0 ? (
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {productColors.map((colorName) => {
+                                    const colStyle = getColorStyle(colorName);
+                                    return (
+                                      <div 
+                                        key={colorName} 
+                                        className="group/tip relative flex items-center"
+                                      >
+                                        {/* Circle Swatch */}
+                                        <span 
+                                          style={{ backgroundColor: colStyle.backgroundColor }}
+                                          className={`w-5 h-5 rounded-full shadow-xs cursor-pointer transition-transform hover:scale-125 ${colStyle.className}`}
+                                        />
+                                        {/* Tooltip on Hover */}
+                                        <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover/tip:block px-2 py-0.5 text-[0.62rem] font-semibold text-white bg-slate-900 dark:bg-slate-800 rounded shadow-md whitespace-nowrap z-30 pointer-events-none border border-slate-700">
+                                          {colorName}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                  <span className="text-[0.65rem] text-text-muted font-medium ml-1">
+                                    ({productColors.length})
+                                  </span>
                                 </div>
                               ) : (
-                                <span className="text-[0.68rem] text-text-muted font-mono">Standard</span>
+                                <div className="flex items-center gap-1.5 text-text-muted">
+                                  <span className="w-4 h-4 rounded-full bg-slate-300 dark:bg-slate-700 border border-glass-border inline-block" />
+                                  <span className="text-[0.65rem]">Standard</span>
+                                </div>
                               )}
+                            </td>
 
-                              {p.thickness && (
-                                <span className="text-[0.62rem] text-text-muted font-mono">
-                                  Thickness: {p.thickness}
-                                </span>
-                              )}
-                            </div>
-                          </td>
+                            {/* Available Sizes (Multiple sizes chip tags) */}
+                            <td className="py-3 px-3">
+                              <div className="flex flex-col gap-1">
+                                {productSizes.length > 0 ? (
+                                  <div className="flex items-center gap-1 flex-wrap">
+                                    {productSizes.map((sizeStr) => (
+                                      <span 
+                                        key={sizeStr}
+                                        className="px-2 py-0.5 rounded-md bg-bg-tertiary border border-glass-border font-mono text-[0.68rem] font-bold text-text-primary shadow-2xs"
+                                      >
+                                        {sizeStr}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="text-[0.68rem] text-text-muted font-mono">Standard</span>
+                                )}
 
-                          {/* Available Stock Units */}
-                          <td className="py-3 px-3">
-                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[0.7rem] font-bold border ${stockBadgeClass}`}>
-                              <span className={`w-1.5 h-1.5 rounded-full ${stockDotClass}`} />
-                              <span>{p.stock.toLocaleString('en-IN')} {unitLabel}</span>
-                            </span>
-                          </td>
+                                {p.thickness && (
+                                  <span className="text-[0.62rem] text-text-muted font-mono">
+                                    Thickness: {p.thickness}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
 
-                          {/* Unit Price */}
-                          <td className="py-3 px-3 font-semibold text-text-primary">
-                            ₹{p.unitPrice.toLocaleString('en-IN')}
-                          </td>
+                            {/* Available Stock Units */}
+                            <td className="py-3 px-3">
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[0.7rem] font-bold border ${stockBadgeClass}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${stockDotClass}`} />
+                                <span>{p.stock.toLocaleString('en-IN')} {unitLabel}</span>
+                              </span>
+                            </td>
 
-                          {/* Total Value */}
-                          <td className="py-3 px-3 font-mono font-medium text-text-secondary">
-                            ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
-                          </td>
+                            {/* Unit Price */}
+                            <td className="py-3 px-3 font-semibold text-text-primary">
+                              ₹{p.unitPrice.toLocaleString('en-IN')}
+                            </td>
 
-                          {/* Actions */}
-                          <td className="py-3 px-3 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              <button
-                                onClick={() => handleOpenEdit(p)}
-                                className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
-                                title="Edit Product"
-                              >
-                                <Edit3 size={14} />
-                              </button>
-                              <button
-                                onClick={() => setDeletingProductId(p.id)}
-                                className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors"
-                                title="Delete Product"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
+                            {/* Total Value */}
+                            <td className="py-3 px-3 font-mono font-medium text-text-secondary">
+                              ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
+                            </td>
+
+                            {/* Actions */}
+                            <td className="py-3 px-3 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleOpenEdit(p);
+                                  }}
+                                  className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
+                                  title="Edit Product"
+                                >
+                                  <Edit3 size={14} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setDeletingProductId(p.id);
+                                  }}
+                                  className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors"
+                                  title="Delete Product"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+
+                          {/* EXPANDED ROW ACCORDION: Size-wise Piece Breakdown */}
+                          {isExpanded && (
+                            <tr className="bg-gradient-to-b from-blue-500/5 via-bg-secondary/80 to-bg-secondary/90 border-b border-glass-border">
+                              <td colSpan={7} className="p-4 sm:p-5">
+                                <div className="flex flex-col gap-4 animate-in fade-in duration-200">
+                                  {/* Top Header inside Expanded Drawer */}
+                                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-glass-border/50">
+                                    <div className="flex items-center gap-2.5">
+                                      <div className="w-8 h-8 rounded-lg bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-500">
+                                        <Boxes size={18} />
+                                      </div>
+                                      <div>
+                                        <div className="flex items-center gap-2">
+                                          <h4 className="font-bold text-text-primary text-sm">
+                                            Size-wise Pieces Breakdown ({p.name})
+                                          </h4>
+                                          <span className="text-[0.65rem] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 font-mono font-bold">
+                                            {productSizes.length} Sizes
+                                          </span>
+                                        </div>
+                                        <p className="text-[0.7rem] text-text-muted">
+                                          Neeche har size ke anusaar available pieces (stock) aur unki valuation di gayi hai
+                                        </p>
+                                      </div>
+                                    </div>
+
+                                    {/* Action Shortcuts */}
+                                    <div className="flex items-center gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenEdit(p)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg-tertiary border border-glass-border text-xs font-medium text-text-secondary hover:text-blue-500 hover:border-blue-500/40 transition-colors cursor-pointer"
+                                      >
+                                        <Edit3 size={13} />
+                                        <span>Edit Specs</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setExpandedProductId(null)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-bg-tertiary border border-glass-border text-xs font-medium text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+                                      >
+                                        <X size={13} />
+                                        <span>Close</span>
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {/* Size Cards Grid (Kon se size ka kitna pieces hai) */}
+                                  <div>
+                                    <div className="flex items-center justify-between mb-2">
+                                      <span className="text-xs font-semibold text-text-secondary uppercase tracking-wider">
+                                        Available Sizes & Piece Counts
+                                      </span>
+                                      <span className="text-[0.65rem] text-text-muted">
+                                        Use + / - to live adjust stock per size
+                                      </span>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                                      {productSizes.map((sizeStr) => {
+                                        const qty = sizeBreakdown[sizeStr] ?? 0;
+                                        const pct = p.stock > 0 ? Math.round((qty / p.stock) * 100) : 0;
+                                        const sizeValue = qty * p.unitPrice;
+
+                                        return (
+                                          <div
+                                            key={sizeStr}
+                                            className="p-3.5 rounded-xl bg-bg-tertiary/90 border border-glass-border shadow-xs hover:border-blue-500/40 transition-all flex flex-col justify-between"
+                                          >
+                                            <div className="flex items-center justify-between mb-2">
+                                              <span className="px-2.5 py-1 rounded-md bg-blue-500/15 border border-blue-500/30 font-mono font-bold text-xs text-blue-500 dark:text-blue-400">
+                                                Size: {sizeStr}
+                                              </span>
+                                              {p.thickness && (
+                                                <span className="text-[0.65rem] text-text-muted font-mono font-semibold px-1.5 py-0.5 rounded bg-bg-secondary">
+                                                  {p.thickness}
+                                                </span>
+                                              )}
+                                            </div>
+
+                                            {/* Large Piece Count */}
+                                            <div className="flex items-baseline justify-between my-2">
+                                              <div>
+                                                <span className="text-2xl font-bold font-mono text-text-primary">
+                                                  {qty.toLocaleString('en-IN')}
+                                                </span>
+                                                <span className="text-xs text-text-muted ml-1.5 font-medium">
+                                                  {unitLabel}
+                                                </span>
+                                              </div>
+
+                                              {/* Live + / - Buttons */}
+                                              <div className="flex items-center gap-1.5">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleAdjustSizeStock(p, sizeStr, -1)}
+                                                  disabled={qty <= 0}
+                                                  className="w-7 h-7 rounded-lg bg-bg-secondary hover:bg-rose-500/20 text-text-muted hover:text-rose-500 border border-glass-border flex items-center justify-center text-sm font-bold transition-colors disabled:opacity-30 cursor-pointer"
+                                                  title="Minus 1 Piece"
+                                                >
+                                                  -
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => handleAdjustSizeStock(p, sizeStr, 1)}
+                                                  className="w-7 h-7 rounded-lg bg-bg-secondary hover:bg-emerald-500/20 text-text-muted hover:text-emerald-500 border border-glass-border flex items-center justify-center text-sm font-bold transition-colors cursor-pointer"
+                                                  title="Add 1 Piece"
+                                                >
+                                                  +
+                                                </button>
+                                              </div>
+                                            </div>
+
+                                            {/* Progress bar of stock share */}
+                                            <div className="w-full h-1.5 rounded-full bg-bg-secondary overflow-hidden my-1">
+                                              <div 
+                                                className="h-full bg-blue-500 rounded-full transition-all duration-300"
+                                                style={{ width: `${Math.min(100, Math.max(5, pct))}%` }}
+                                              />
+                                            </div>
+
+                                            {/* Footer Info */}
+                                            <div className="mt-2 pt-2 border-t border-glass-border/40 flex items-center justify-between text-[0.68rem] text-text-muted font-mono">
+                                              <span>{pct}% share</span>
+                                              <span className="font-semibold text-text-secondary">
+                                                ₹{sizeValue.toLocaleString('en-IN')}
+                                              </span>
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+
+                                  {/* Bottom Section: Colors & Specs summary */}
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
+                                    {/* Color Finishes Breakdown */}
+                                    <div className="p-3 rounded-xl bg-bg-tertiary/60 border border-glass-border">
+                                      <span className="text-[0.68rem] font-semibold text-text-muted uppercase tracking-wider block mb-2">
+                                        Available Color Shades ({productColors.length})
+                                      </span>
+                                      {productColors.length > 0 ? (
+                                        <div className="flex items-center gap-2 flex-wrap">
+                                          {productColors.map((colorName) => {
+                                            const cStyle = getColorStyle(colorName);
+                                            return (
+                                              <div
+                                                key={colorName}
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-bg-secondary border border-glass-border text-xs text-text-secondary"
+                                              >
+                                                <span
+                                                  style={{ backgroundColor: cStyle.backgroundColor }}
+                                                  className={`w-3 h-3 rounded-full ${cStyle.className}`}
+                                                />
+                                                <span className="font-medium text-[0.7rem]">{colorName}</span>
+                                              </div>
+                                            );
+                                          })}
+                                        </div>
+                                      ) : (
+                                        <span className="text-xs text-text-muted">Standard finish only</span>
+                                      )}
+                                    </div>
+
+                                    {/* Specs & Inventory Summary */}
+                                    <div className="p-3 rounded-xl bg-bg-tertiary/60 border border-glass-border flex flex-col justify-between">
+                                      <span className="text-[0.68rem] font-semibold text-text-muted uppercase tracking-wider block mb-1">
+                                        Batch & Valuation Overview
+                                      </span>
+                                      <div className="grid grid-cols-3 gap-2 text-center my-1">
+                                        <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
+                                          <span className="text-[0.62rem] text-text-muted block">Total Pieces</span>
+                                          <span className="text-sm font-bold font-mono text-text-primary">
+                                            {p.stock} {unitLabel}
+                                          </span>
+                                        </div>
+                                        <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
+                                          <span className="text-[0.62rem] text-text-muted block">Rate / Piece</span>
+                                          <span className="text-sm font-bold font-mono text-text-primary">
+                                            ₹{p.unitPrice.toLocaleString('en-IN')}
+                                          </span>
+                                        </div>
+                                        <div className="p-2 rounded-lg bg-bg-secondary border border-glass-border">
+                                          <span className="text-[0.62rem] text-text-muted block">Total Value</span>
+                                          <span className="text-sm font-bold font-mono text-emerald-500">
+                                            ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
+                                          </span>
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center justify-between text-[0.65rem] text-text-muted font-mono mt-1">
+                                        <span>Location: {p.branch || 'Delhi Godown'}</span>
+                                        <span>Min Threshold: {p.minStock} {unitLabel}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
                       );
                     })
                   )}
