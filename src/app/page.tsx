@@ -2,34 +2,41 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import AppLayout from '../components/layout/AppLayout';
-import DashboardView from '../components/dashboard/DashboardView';
 import AttendanceView from '../components/attendance/AttendanceView';
+import ProductsView from '../components/products/ProductsView';
 
 import { 
   Product, 
-  Sale, 
   Employee, 
   AttendanceRecord, 
-  INITIAL_PRODUCTS, 
-  INITIAL_SALES 
+  INITIAL_PRODUCTS 
 } from '../lib/data';
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<string>('attendance');
-  const [products] = useState<Product[]>(INITIAL_PRODUCTS);
-  const [sales] = useState<Sale[]>(INITIAL_SALES);
+  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
 
   // Employee & Attendance State (populated 100% from MongoDB Atlas API)
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Load employees and initial month attendance records from MongoDB API on mount
+  // Load products, employees and initial month attendance records from MongoDB API on mount
   useEffect(() => {
     let isCancelled = false;
 
     async function initializeData() {
       setIsLoading(true);
+
+      try {
+        const prodRes = await fetch('/api/products');
+        const prodData = await prodRes.json();
+        if (!isCancelled && Array.isArray(prodData.data) && prodData.data.length > 0) {
+          setProducts(prodData.data);
+        }
+      } catch (err) {
+        console.error('Failed to load products from MongoDB:', err);
+      }
 
       try {
         const empRes = await fetch('/api/employees');
@@ -175,6 +182,67 @@ export default function Home() {
     }
   }, []);
 
+  // Products Handlers with MongoDB sync
+  const handleAddProduct = useCallback(async (newProduct: Omit<Product, 'id'>) => {
+    const tempId = `prod-${Date.now()}`;
+    const optimisticProd: Product = {
+      ...newProduct,
+      id: tempId
+    };
+
+    setProducts(prev => [optimisticProd, ...prev]);
+
+    try {
+      const res = await fetch('/api/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newProduct)
+      });
+      const data = await res.json();
+      if (data.success && data.data?.id) {
+        setProducts(prev => 
+          prev.map(p => p.id === tempId ? data.data : p)
+        );
+      }
+    } catch (err) {
+      console.error('Failed to create product in MongoDB:', err);
+    }
+  }, []);
+
+  const handleUpdateProduct = useCallback(async (updatedProduct: Product) => {
+    setProducts(prev => 
+      prev.map(p => p.id === updatedProduct.id ? updatedProduct : p)
+    );
+
+    try {
+      const res = await fetch('/api/products', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedProduct)
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setProducts(prev => 
+          prev.map(p => p.id === updatedProduct.id ? data.data : p)
+        );
+      }
+    } catch (err) {
+      console.error('Failed to update product in MongoDB:', err);
+    }
+  }, []);
+
+  const handleDeleteProduct = useCallback(async (id: string) => {
+    setProducts(prev => prev.filter(p => p.id !== id));
+
+    try {
+      await fetch(`/api/products?id=${id}`, {
+        method: 'DELETE'
+      });
+    } catch (err) {
+      console.error('Failed to delete product in MongoDB:', err);
+    }
+  }, []);
+
   return (
     <AppLayout 
       activeTab={activeTab} 
@@ -185,7 +253,14 @@ export default function Home() {
           <div className="w-8 h-8 rounded-full border-2 border-blue-500 border-t-transparent animate-spin" />
           <span className="text-xs font-medium">Connecting to MongoDB Atlas...</span>
         </div>
-      ) : activeTab === 'attendance' ? (
+      ) : activeTab === 'products' ? (
+        <ProductsView 
+          products={products}
+          onAddProduct={handleAddProduct}
+          onUpdateProduct={handleUpdateProduct}
+          onDeleteProduct={handleDeleteProduct}
+        />
+      ) : (
         <AttendanceView 
           employees={employees}
           attendanceRecords={attendanceRecords}
@@ -194,11 +269,6 @@ export default function Home() {
           onRecordAttendance={handleRecordAttendance}
           onMarkAllPresent={handleMarkAllPresent}
           onDateChange={handleDateChange}
-        />
-      ) : (
-        <DashboardView 
-          products={products} 
-          sales={sales} 
         />
       )}
     </AppLayout>

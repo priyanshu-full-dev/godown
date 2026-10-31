@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from 'react';
 import { 
-  LayoutDashboard, 
   Package, 
   Menu, 
   X, 
@@ -25,8 +24,8 @@ interface AppLayoutProps {
 }
 
 const NAV_ITEMS: NavigationItem[] = [
-  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
   { id: 'attendance', label: 'Employee Attendance', icon: UserCheck },
+  { id: 'products', label: 'Products', icon: Package },
 ];
 
 export default function AppLayout({ 
