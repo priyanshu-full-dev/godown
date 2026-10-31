@@ -208,9 +208,9 @@ export async function PUT(req: Request) {
       branch 
     } = body;
 
-    if (!id) {
+    if (!id && !code) {
       return NextResponse.json(
-        { success: false, error: 'Product ID is required for update' },
+        { success: false, error: 'Product ID or Code is required for update' },
         { status: 400 }
       );
     }
@@ -225,25 +225,31 @@ export async function PUT(req: Request) {
 
     const primarySize = normalizedSizes && normalizedSizes.length > 0 ? normalizedSizes[0] : (size !== undefined ? size.trim() : undefined);
 
-    const updated = await ProductModel.findByIdAndUpdate(
-      id,
-      {
-        ...(name && { name: name.trim() }),
-        ...(code && { code: code.trim().toUpperCase() }),
-        ...(category && { category: category.trim() }),
-        thickness: thickness ?? '',
-        ...(primarySize !== undefined && { size: primarySize }),
-        ...(normalizedSizes !== undefined && { sizes: normalizedSizes }),
-        ...(sizeStocks !== undefined && { sizeStocks }),
-        ...(colorSizeStocks !== undefined && { colorSizeStocks }),
-        ...(normalizedColors !== undefined && { colors: normalizedColors }),
-        stock: Number(stock) ?? 0,
-        unit: unit?.trim() || 'Units',
-        minStock: Number(minStock) ?? 10,
-        unitPrice: Number(unitPrice) ?? 0,
-        description: description ?? '',
-        branch: branch || 'Delhi'
-      },
+    // Safely update by MongoDB _id if valid, or fallback to unique code
+    const query = (id && typeof id === 'string' && id.length === 24 && /^[0-9a-fA-F]{24}$/.test(id))
+      ? { _id: id }
+      : { code: String(code || '').trim().toUpperCase() };
+
+    const updateFields: Record<string, unknown> = {};
+    if (name) updateFields.name = name.trim();
+    if (code) updateFields.code = code.trim().toUpperCase();
+    if (category) updateFields.category = category.trim();
+    if (thickness !== undefined) updateFields.thickness = thickness;
+    if (primarySize !== undefined) updateFields.size = primarySize;
+    if (normalizedSizes !== undefined) updateFields.sizes = normalizedSizes;
+    if (sizeStocks !== undefined) updateFields.sizeStocks = sizeStocks;
+    if (colorSizeStocks !== undefined) updateFields.colorSizeStocks = colorSizeStocks;
+    if (normalizedColors !== undefined) updateFields.colors = normalizedColors;
+    if (stock !== undefined) updateFields.stock = Number(stock) || 0;
+    if (unit !== undefined) updateFields.unit = unit?.trim() || 'Units';
+    if (minStock !== undefined) updateFields.minStock = Number(minStock) || 0;
+    if (unitPrice !== undefined) updateFields.unitPrice = Number(unitPrice) || 0;
+    if (description !== undefined) updateFields.description = description;
+    if (branch !== undefined) updateFields.branch = branch;
+
+    const updated = await ProductModel.findOneAndUpdate(
+      query,
+      { $set: updateFields },
       { new: true }
     );
 

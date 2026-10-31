@@ -939,7 +939,9 @@ export default function ProductsView({
                         : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
 
                       const productColors = p.colors || [];
-                      const isExpanded = expandedProductId === p.id;
+                      const isExpanded = Boolean(
+                        expandedProductId && (expandedProductId === p.id || (p.code && expandedProductId === p.code))
+                      );
                       const colorMatrix = getColorSizeBreakdown(p);
 
                       // Filter colors if search active inside drawer
@@ -948,9 +950,9 @@ export default function ProductsView({
                       );
 
                       return (
-                        <React.Fragment key={p.id}>
+                        <React.Fragment key={p.id || p.code}>
                           <tr 
-                            onClick={() => setExpandedProductId(isExpanded ? null : p.id)}
+                            onClick={() => setExpandedProductId(isExpanded ? null : (p.code || p.id))}
                             className={`cursor-pointer transition-colors border-b border-glass-border/40 select-none ${
                               isExpanded 
                                 ? 'bg-blue-500/10 dark:bg-blue-500/15' 
@@ -964,7 +966,7 @@ export default function ProductsView({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setExpandedProductId(isExpanded ? null : p.id);
+                                    setExpandedProductId(isExpanded ? null : (p.code || p.id));
                                   }}
                                   className="p-1 rounded-md text-text-muted hover:text-blue-500 hover:bg-blue-500/10 transition-colors"
                                   title={isExpanded ? "Collapse Details" : "Expand Size & Pieces Details"}
@@ -1098,8 +1100,15 @@ export default function ProductsView({
 
                           {/* EXPANDED ROW ACCORDION: Size-wise Piece Breakdown */}
                           {isExpanded && (
-                            <tr className="bg-gradient-to-b from-blue-500/5 via-bg-secondary/80 to-bg-secondary/90 border-b border-glass-border">
-                              <td colSpan={7} className="p-3 sm:p-4">
+                            <tr 
+                              onClick={(e) => e.stopPropagation()}
+                              className="bg-gradient-to-b from-blue-500/5 via-bg-secondary/80 to-bg-secondary/90 border-b border-glass-border"
+                            >
+                              <td 
+                                onClick={(e) => e.stopPropagation()}
+                                colSpan={7} 
+                                className="p-3 sm:p-4"
+                              >
                                 <div className="flex flex-col gap-3 animate-in fade-in duration-200">
                                   {/* Compact Top Action Bar without redundant headings */}
                                   <div className="flex items-center justify-between gap-2">
@@ -1133,7 +1142,10 @@ export default function ProductsView({
                                     <div className="flex items-center gap-2">
                                       <button
                                         type="button"
-                                        onClick={() => handleOpenEdit(p)}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleOpenEdit(p);
+                                        }}
                                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-bg-tertiary border border-glass-border text-xs font-medium text-text-secondary hover:text-blue-500 hover:border-blue-500/40 transition-colors cursor-pointer"
                                       >
                                         <Edit3 size={13} />
@@ -1141,7 +1153,10 @@ export default function ProductsView({
                                       </button>
                                       <button
                                         type="button"
-                                        onClick={() => setExpandedProductId(null)}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setExpandedProductId(null);
+                                        }}
                                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-bg-tertiary border border-glass-border text-xs font-medium text-text-muted hover:text-text-primary transition-colors cursor-pointer"
                                       >
                                         <X size={13} />
@@ -1185,7 +1200,11 @@ export default function ProductsView({
                                               const colorValuation = totalPiecesForColor * p.unitPrice;
 
                                               return (
-                                                <tr key={colName} className="hover:bg-bg-secondary/50 transition-colors">
+                                                <tr 
+                                                  key={colName} 
+                                                  onClick={(e) => e.stopPropagation()}
+                                                  className="hover:bg-bg-secondary/50 transition-colors"
+                                                >
                                                   {/* Color Name & Swatch */}
                                                   <td className="py-2 px-3">
                                                     <div className="flex items-center gap-2">
@@ -1203,11 +1222,19 @@ export default function ProductsView({
                                                   {productSizes.map((sz) => {
                                                     const qty = colStocks[sz] ?? 0;
                                                     return (
-                                                      <td key={sz} className="py-2 px-3 text-center">
-                                                        <div className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-md bg-bg-secondary border border-glass-border shadow-2xs">
+                                                      <td 
+                                                        key={sz} 
+                                                        onClick={(e) => e.stopPropagation()}
+                                                        className="py-2 px-3 text-center"
+                                                      >
+                                                        <div 
+                                                          onClick={(e) => e.stopPropagation()}
+                                                          className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-md bg-bg-secondary border border-glass-border shadow-2xs"
+                                                        >
                                                           <button
                                                             type="button"
                                                             onClick={(e) => {
+                                                              e.preventDefault();
                                                               e.stopPropagation();
                                                               handleAdjustColorSizeStock(p, colName, sz, -1);
                                                             }}
@@ -1223,6 +1250,7 @@ export default function ProductsView({
                                                           <button
                                                             type="button"
                                                             onClick={(e) => {
+                                                              e.preventDefault();
                                                               e.stopPropagation();
                                                               handleAdjustColorSizeStock(p, colName, sz, 1);
                                                             }}

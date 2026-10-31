@@ -211,7 +211,7 @@ export default function Home() {
 
   const handleUpdateProduct = useCallback(async (updatedProduct: Product) => {
     setProducts(prev => 
-      prev.map(p => p.id === updatedProduct.id ? updatedProduct : p)
+      prev.map(p => (p.id === updatedProduct.id || (p.code && p.code === updatedProduct.code)) ? updatedProduct : p)
     );
 
     try {
@@ -223,7 +223,7 @@ export default function Home() {
       const data = await res.json();
       if (data.success && data.data) {
         setProducts(prev => 
-          prev.map(p => p.id === updatedProduct.id ? data.data : p)
+          prev.map(p => (p.id === updatedProduct.id || (p.code && p.code === updatedProduct.code)) ? data.data : p)
         );
       }
     } catch (err) {
