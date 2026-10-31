@@ -320,6 +320,8 @@ export default function ProductsView({
 
     await onUpdateProduct({
       ...product,
+      sizes: sizes,
+      colors: product.colors && product.colors.length > 0 ? product.colors : Object.keys(updatedMatrix),
       stock: newTotalStock,
       sizeStocks: newSizeStocks,
       colorSizeStocks: updatedMatrix

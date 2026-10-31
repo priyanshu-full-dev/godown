@@ -250,7 +250,7 @@ export async function PUT(req: Request) {
     const updated = await ProductModel.findOneAndUpdate(
       query,
       { $set: updateFields },
-      { new: true }
+      { new: true, lean: true }
     );
 
     if (!updated) {
@@ -260,25 +260,33 @@ export async function PUT(req: Request) {
       );
     }
 
+    const docSizes = Array.isArray(updated.sizes) && updated.sizes.length > 0
+      ? updated.sizes
+      : (normalizedSizes && normalizedSizes.length > 0 ? normalizedSizes : (updated.size ? [updated.size] : []));
+
+    const docColors = Array.isArray(updated.colors) && updated.colors.length > 0
+      ? updated.colors
+      : (normalizedColors || []);
+
     return NextResponse.json({
       success: true,
       data: {
-        id: updated._id.toString(),
+        id: updated._id ? updated._id.toString() : '',
         name: updated.name,
         code: updated.code,
         category: updated.category,
-        thickness: updated.thickness,
-        size: updated.size,
-        sizes: updated.sizes,
-        sizeStocks: updated.sizeStocks || {},
-        colorSizeStocks: updated.colorSizeStocks || {},
-        colors: updated.colors,
+        thickness: updated.thickness || '',
+        size: docSizes.length > 0 ? docSizes[0] : (updated.size || ''),
+        sizes: docSizes,
+        sizeStocks: updated.sizeStocks || sizeStocks || {},
+        colorSizeStocks: updated.colorSizeStocks || colorSizeStocks || {},
+        colors: docColors,
         stock: updated.stock,
-        unit: updated.unit,
+        unit: updated.unit || 'Units',
         minStock: updated.minStock,
         unitPrice: updated.unitPrice,
-        description: updated.description,
-        branch: updated.branch
+        description: updated.description || '',
+        branch: updated.branch || 'Delhi'
       }
     });
   } catch (error: unknown) {

@@ -48,5 +48,9 @@ const ProductSchema = new Schema<IProduct>(
   }
 );
 
+if (mongoose.models && mongoose.models.Product) {
+  delete (mongoose.models as Record<string, unknown>).Product;
+}
+
 export const ProductModel: Model<IProduct> = 
   mongoose.models.Product || mongoose.model<IProduct>('Product', ProductSchema);
