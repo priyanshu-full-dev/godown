@@ -5,6 +5,8 @@ export interface ICategory extends Document {
   defaultUnit?: string;
   description?: string;
   color?: string;
+  hasColors?: boolean;
+  hasSizes?: boolean;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -14,7 +16,9 @@ const CategorySchema = new Schema<ICategory>(
     name: { type: String, required: true, unique: true, trim: true },
     defaultUnit: { type: String, default: 'Sheets', trim: true },
     description: { type: String, default: '', trim: true },
-    color: { type: String, default: 'blue', trim: true }
+    color: { type: String, default: 'blue', trim: true },
+    hasColors: { type: Boolean, default: true },
+    hasSizes: { type: Boolean, default: true }
   },
   { 
     timestamps: true 

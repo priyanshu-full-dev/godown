@@ -9,25 +9,33 @@ const DEFAULT_CATEGORIES: CategoryItem[] = [
     name: 'Boards',
     defaultUnit: 'Sheets',
     description: 'PVC Foam Boards, WPC Solid Sheets & Particle Boards',
-    color: 'blue'
+    color: 'blue',
+    hasColors: true,
+    hasSizes: true
   },
   {
     name: 'Laminates',
     defaultUnit: 'Sheets',
     description: 'High-Gloss Acrylics, Decorative Woodgrain & Matte Sheets',
-    color: 'purple'
+    color: 'purple',
+    hasColors: true,
+    hasSizes: true
   },
   {
     name: 'Hardware',
     defaultUnit: 'Pcs',
     description: 'Soft-Close Hinges, Drawer Channels, Screws & Fittings',
-    color: 'amber'
+    color: 'amber',
+    hasColors: false,
+    hasSizes: true
   },
   {
     name: 'Adhesives',
     defaultUnit: 'Buckets',
     description: 'Marine Waterproof Glue, Contact Adhesives & Sealants',
-    color: 'emerald'
+    color: 'emerald',
+    hasColors: false,
+    hasSizes: true
   }
 ];
 

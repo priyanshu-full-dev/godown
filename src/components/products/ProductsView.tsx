@@ -332,6 +332,8 @@ export default function ProductsView({
   const [newCatUnit, setNewCatUnit] = useState('Sheets');
   const [newCatDescription, setNewCatDescription] = useState('');
   const [newCatColor, setNewCatColor] = useState('purple');
+  const [newCatHasColors, setNewCatHasColors] = useState<boolean>(true);
+  const [newCatHasSizes, setNewCatHasSizes] = useState<boolean>(true);
   const [catError, setCatError] = useState('');
   const [isSubmittingCat, setIsSubmittingCat] = useState(false);
 
@@ -406,6 +408,35 @@ export default function ProductsView({
     });
   };
 
+  // Quick adjust stock for categories without colors
+  const handleAdjustSimpleStock = async (
+    product: Product,
+    sizeName?: string,
+    delta?: number
+  ) => {
+    if (!delta) return;
+    const currentStock = product.stock || 0;
+    const newStock = Math.max(0, currentStock + delta);
+
+    const sizes = (product.sizes && product.sizes.length > 0)
+      ? product.sizes
+      : (product.size ? product.size.split(',').map(s => s.trim()).filter(Boolean) : ['Standard']);
+
+    const updatedSizeStocks = { ...(product.sizeStocks || {}) };
+    if (sizeName) {
+      const curSizeVal = updatedSizeStocks[sizeName] !== undefined
+        ? updatedSizeStocks[sizeName]
+        : Math.round(currentStock / Math.max(1, sizes.length));
+      updatedSizeStocks[sizeName] = Math.max(0, curSizeVal + delta);
+    }
+
+    await onUpdateProduct({
+      ...product,
+      stock: newStock,
+      sizeStocks: updatedSizeStocks
+    });
+  };
+
   // Color filter within expanded drawer
   const [colorFilterTerm, setColorFilterTerm] = useState('');
 
@@ -415,6 +446,8 @@ export default function ProductsView({
       name: string;
       color?: string;
       description?: string;
+      hasColors: boolean;
+      hasSizes: boolean;
       productsCount: number;
       totalUnits: number;
       lowStockCount: number;
@@ -428,10 +461,10 @@ export default function ProductsView({
     const baseList: CategoryItem[] = (categories && categories.length > 0)
       ? categories
       : [
-          { name: 'Boards', defaultUnit: 'Sheets', description: 'PVC Foam Boards, WPC Solid Sheets & Particle Boards', color: 'blue' },
-          { name: 'Laminates', defaultUnit: 'Sheets', description: 'High-Gloss Acrylics, Decorative Woodgrain & Matte Sheets', color: 'purple' },
-          { name: 'Hardware', defaultUnit: 'Pcs', description: 'Soft-Close Hinges, Drawer Channels, Screws & Fittings', color: 'amber' },
-          { name: 'Adhesives', defaultUnit: 'Buckets', description: 'Marine Waterproof Glue, Contact Adhesives & Sealants', color: 'emerald' },
+          { name: 'Boards', defaultUnit: 'Sheets', description: 'PVC Foam Boards, WPC Solid Sheets & Particle Boards', color: 'blue', hasColors: true, hasSizes: true },
+          { name: 'Laminates', defaultUnit: 'Sheets', description: 'High-Gloss Acrylics, Decorative Woodgrain & Matte Sheets', color: 'purple', hasColors: true, hasSizes: true },
+          { name: 'Hardware', defaultUnit: 'Pcs', description: 'Soft-Close Hinges, Drawer Channels, Screws & Fittings', color: 'amber', hasColors: false, hasSizes: true },
+          { name: 'Adhesives', defaultUnit: 'Buckets', description: 'Marine Waterproof Glue, Contact Adhesives & Sealants', color: 'emerald', hasColors: false, hasSizes: true },
         ];
 
     baseList.forEach((cat) => {
@@ -439,6 +472,8 @@ export default function ProductsView({
         name: cat.name,
         color: cat.color || 'purple',
         description: cat.description || '',
+        hasColors: cat.hasColors !== false,
+        hasSizes: cat.hasSizes !== false,
         productsCount: 0,
         totalUnits: 0,
         lowStockCount: 0,
@@ -457,6 +492,8 @@ export default function ProductsView({
           name: cat,
           color: 'cyan',
           description: '',
+          hasColors: Boolean(p.colors && p.colors.length > 0 && p.colors[0] !== 'Standard'),
+          hasSizes: Boolean(p.sizes && p.sizes.length > 0 && p.sizes[0] !== 'Standard'),
           productsCount: 0,
           totalUnits: 0,
           lowStockCount: 0,
@@ -511,7 +548,9 @@ export default function ProductsView({
         name: trimmed,
         defaultUnit: newCatUnit.trim(),
         description: newCatDescription.trim(),
-        color: newCatColor
+        color: newCatColor,
+        hasColors: newCatHasColors,
+        hasSizes: newCatHasSizes
       };
 
       if (onAddCategory) {
@@ -528,6 +567,8 @@ export default function ProductsView({
       setNewCatDescription('');
       setNewCatUnit('Sheets');
       setNewCatColor('purple');
+      setNewCatHasColors(true);
+      setNewCatHasSizes(true);
     } catch (err) {
       console.error('Error adding category:', err);
       setCatError('An unexpected error occurred');
@@ -547,6 +588,23 @@ export default function ProductsView({
   const totalInventoryValue = useMemo(() => {
     return products.reduce((sum, p) => sum + ((p.stock || 0) * (p.unitPrice || 0)), 0);
   }, [products]);
+
+  // Active Category Variations config
+  const currentCategoryConfig = useMemo(() => {
+    if (!selectedCategory) return null;
+    return categoryStats.find(c => c.name.toLowerCase() === selectedCategory.toLowerCase()) || null;
+  }, [selectedCategory, categoryStats]);
+
+  const categoryHasColors = currentCategoryConfig ? currentCategoryConfig.hasColors : true;
+  const categoryHasSizes = currentCategoryConfig ? currentCategoryConfig.hasSizes : true;
+
+  // Active Form Category Variations config
+  const currentFormCatConfig = useMemo(() => {
+    return categoryStats.find(c => c.name.toLowerCase() === formCategory.toLowerCase()) || null;
+  }, [categoryStats, formCategory]);
+
+  const formHasColors = currentFormCatConfig ? currentFormCatConfig.hasColors : true;
+  const formHasSizes = currentFormCatConfig ? currentFormCatConfig.hasSizes : true;
 
   // Filter products when inside a selected category
   const filteredProducts = useMemo(() => {
@@ -621,17 +679,15 @@ export default function ProductsView({
     e.preventDefault();
     if (!formName.trim() || !formCode.trim()) return;
 
-    const parsedColors = formColors
-      .split(',')
-      .map(c => c.trim())
-      .filter(Boolean);
+    const parsedColors = formHasColors
+      ? formColors.split(',').map(c => c.trim()).filter(Boolean)
+      : ['Standard'];
 
-    const parsedSizes = formSizes
-      .split(',')
-      .map(s => s.trim())
-      .filter(Boolean);
+    const parsedSizes = formHasSizes
+      ? formSizes.split(',').map(s => s.trim()).filter(Boolean)
+      : ['Standard'];
 
-    const primarySize = parsedSizes.length > 0 ? parsedSizes[0] : '';
+    const primarySize = parsedSizes.length > 0 ? parsedSizes[0] : 'Standard';
 
     if (editingProduct) {
       await onUpdateProduct({
@@ -905,61 +961,81 @@ export default function ProductsView({
                     )}
                   </div>
 
-                  {/* Available Colors as prominent circles */}
-                  <div className="flex flex-col gap-1.5 text-[0.68rem]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-text-muted font-medium flex items-center gap-1">
-                        <Palette size={12} />
-                        Available Colors:
-                      </span>
-                      <span className="text-[0.65rem] font-semibold text-text-secondary">
-                        {colorsList.length} shades
-                      </span>
+                  {/* Available Colors as prominent circles (if category has colors) */}
+                  {cat.hasColors !== false ? (
+                    <div className="flex flex-col gap-1.5 text-[0.68rem]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-text-muted font-medium flex items-center gap-1">
+                          <Palette size={12} />
+                          Available Colors:
+                        </span>
+                        <span className="text-[0.65rem] font-semibold text-text-secondary">
+                          {colorsList.length} shades
+                        </span>
+                      </div>
+
+                      {colorsList.length > 0 ? (
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {colorsList.slice(0, 6).map((col) => {
+                            const colStyle = getColorStyle(col);
+                            return (
+                              <div key={col} className="group/c relative flex items-center">
+                                <span 
+                                  style={{ backgroundColor: colStyle.backgroundColor }}
+                                  className={`w-4 h-4 rounded-full shadow-2xs cursor-pointer transition-transform group-hover/c:scale-125 ${colStyle.className}`}
+                                  title={col}
+                                />
+                              </div>
+                            );
+                          })}
+                          {colorsList.length > 6 && (
+                            <span className="text-[0.62rem] font-bold text-text-muted ml-0.5">
+                              +{colorsList.length - 6}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-text-muted text-[0.65rem]">Standard shade</span>
+                      )}
                     </div>
+                  ) : (
+                    <div className="flex items-center justify-between text-[0.65rem] text-text-muted border-t border-glass-border/30 pt-1.5">
+                      <span className="flex items-center gap-1 text-text-muted">
+                        <Palette size={11} className="opacity-50" />
+                        Color Variations:
+                      </span>
+                      <span className="font-medium text-text-secondary">No Colors (Single tone)</span>
+                    </div>
+                  )}
 
-                    {colorsList.length > 0 ? (
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {colorsList.slice(0, 6).map((col) => {
-                          const colStyle = getColorStyle(col);
-                          return (
-                            <div key={col} className="group/c relative flex items-center">
-                              <span 
-                                style={{ backgroundColor: colStyle.backgroundColor }}
-                                className={`w-4 h-4 rounded-full shadow-2xs cursor-pointer transition-transform group-hover/c:scale-125 ${colStyle.className}`}
-                                title={col}
-                              />
-                            </div>
-                          );
-                        })}
-                        {colorsList.length > 6 && (
-                          <span className="text-[0.62rem] font-bold text-text-muted ml-0.5">
-                            +{colorsList.length - 6}
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-text-muted text-[0.65rem]">Standard shade</span>
-                    )}
-                  </div>
-
-                  {/* Available Sizes Preview */}
-                  <div className="flex flex-col gap-1 text-[0.68rem] border-t border-glass-border/40 pt-2">
-                    <span className="text-text-muted font-medium flex items-center gap-1">
-                      <Maximize2 size={12} />
-                      Available Sizes:
-                    </span>
-                    {sizesList.length > 0 ? (
-                      <div className="flex items-center gap-1 flex-wrap">
-                        {sizesList.map((sz) => (
-                          <span key={sz} className="px-1.5 py-0.5 rounded bg-bg-tertiary border border-glass-border text-[0.62rem] font-mono font-medium text-text-secondary">
-                            {sz}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-text-muted text-[0.65rem]">Standard size</span>
-                    )}
-                  </div>
+                  {/* Available Sizes Preview (if category has sizes) */}
+                  {cat.hasSizes !== false ? (
+                    <div className="flex flex-col gap-1 text-[0.68rem] border-t border-glass-border/40 pt-2">
+                      <span className="text-text-muted font-medium flex items-center gap-1">
+                        <Maximize2 size={12} />
+                        Available Sizes:
+                      </span>
+                      {sizesList.length > 0 ? (
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {sizesList.map((sz) => (
+                            <span key={sz} className="px-1.5 py-0.5 rounded bg-bg-tertiary border border-glass-border text-[0.62rem] font-mono font-medium text-text-secondary">
+                              {sz}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-text-muted text-[0.65rem]">Standard size</span>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between text-[0.65rem] text-text-muted border-t border-glass-border/30 pt-1.5">
+                      <span className="flex items-center gap-1 text-text-muted">
+                        <Maximize2 size={11} className="opacity-50" />
+                        Size Variations:
+                      </span>
+                      <span className="font-medium text-text-secondary">Standard / Uniform</span>
+                    </div>
+                  )}
 
                   {/* Card Bottom: View Products Button */}
                   <div className="pt-2 border-t border-glass-border/40 flex items-center justify-between text-xs text-blue-500 font-semibold group-hover:text-blue-600 dark:group-hover:text-blue-400">
@@ -1073,8 +1149,8 @@ export default function ProductsView({
                 <thead>
                   <tr className="bg-bg-tertiary/60 border-b border-glass-border text-text-muted uppercase text-[0.65rem] font-semibold tracking-wider">
                     <th className="py-2.5 px-3 min-w-[180px]">Product Name & SKU</th>
-                    <th className="py-2.5 px-3 min-w-[180px]">Available Colors</th>
-                    <th className="py-2.5 px-3 min-w-[190px]">Available Sizes</th>
+                    {categoryHasColors && <th className="py-2.5 px-3 min-w-[180px]">Available Colors</th>}
+                    {categoryHasSizes && <th className="py-2.5 px-3 min-w-[190px]">Available Sizes</th>}
                     <th className="py-2.5 px-3 min-w-[130px]">Stock Units</th>
                     <th className="py-2.5 px-3">Unit Price</th>
                     <th className="py-2.5 px-3">Total Value</th>
@@ -1084,7 +1160,7 @@ export default function ProductsView({
                 <tbody className="divide-y divide-glass-border/40">
                   {filteredProducts.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-text-muted text-xs">
+                      <td colSpan={5 + (categoryHasColors ? 1 : 0) + (categoryHasSizes ? 1 : 0)} className="py-8 text-center text-text-muted text-xs">
                         No products found in {selectedCategory} matching your search.
                       </td>
                     </tr>
@@ -1159,66 +1235,70 @@ export default function ProductsView({
                               </div>
                             </td>
 
-                            {/* Available Colors as CIRCLES */}
-                            <td className="py-3 px-3">
-                              {productColors.length > 0 ? (
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  {productColors.map((colorName) => {
-                                    const colStyle = getColorStyle(colorName);
-                                    return (
-                                      <div 
-                                        key={colorName} 
-                                        className="group/tip relative flex items-center"
-                                      >
-                                        {/* Circle Swatch */}
-                                        <span 
-                                          style={{ backgroundColor: colStyle.backgroundColor }}
-                                          className={`w-5 h-5 rounded-full shadow-xs cursor-pointer transition-transform hover:scale-125 ${colStyle.className}`}
-                                        />
-                                        {/* Tooltip on Hover */}
-                                        <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover/tip:block px-2 py-0.5 text-[0.62rem] font-semibold text-white bg-slate-900 dark:bg-slate-800 rounded shadow-md whitespace-nowrap z-30 pointer-events-none border border-slate-700">
-                                          {colorName}
-                                        </span>
-                                      </div>
-                                    );
-                                  })}
-                                  <span className="text-[0.65rem] text-text-muted font-medium ml-1">
-                                    ({productColors.length})
-                                  </span>
-                                </div>
-                              ) : (
-                                <div className="flex items-center gap-1.5 text-text-muted">
-                                  <span className="w-4 h-4 rounded-full bg-slate-300 dark:bg-slate-700 border border-glass-border inline-block" />
-                                  <span className="text-[0.65rem]">Standard</span>
-                                </div>
-                              )}
-                            </td>
-
-                            {/* Available Sizes (Multiple sizes chip tags) */}
-                            <td className="py-3 px-3">
-                              <div className="flex flex-col gap-1">
-                                {productSizes.length > 0 ? (
-                                  <div className="flex items-center gap-1 flex-wrap">
-                                    {productSizes.map((sizeStr) => (
-                                      <span 
-                                        key={sizeStr}
-                                        className="px-2 py-0.5 rounded-md bg-bg-tertiary border border-glass-border font-mono text-[0.68rem] font-bold text-text-primary shadow-2xs"
-                                      >
-                                        {sizeStr}
-                                      </span>
-                                    ))}
+                            {/* Available Colors as CIRCLES (if category tracks colors) */}
+                            {categoryHasColors && (
+                              <td className="py-3 px-3">
+                                {productColors.length > 0 ? (
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    {productColors.map((colorName) => {
+                                      const colStyle = getColorStyle(colorName);
+                                      return (
+                                        <div 
+                                          key={colorName} 
+                                          className="group/tip relative flex items-center"
+                                        >
+                                          {/* Circle Swatch */}
+                                          <span 
+                                            style={{ backgroundColor: colStyle.backgroundColor }}
+                                            className={`w-5 h-5 rounded-full shadow-xs cursor-pointer transition-transform hover:scale-125 ${colStyle.className}`}
+                                          />
+                                          {/* Tooltip on Hover */}
+                                          <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover/tip:block px-2 py-0.5 text-[0.62rem] font-semibold text-white bg-slate-900 dark:bg-slate-800 rounded shadow-md whitespace-nowrap z-30 pointer-events-none border border-slate-700">
+                                            {colorName}
+                                          </span>
+                                        </div>
+                                      );
+                                    })}
+                                    <span className="text-[0.65rem] text-text-muted font-medium ml-1">
+                                      ({productColors.length})
+                                    </span>
                                   </div>
                                 ) : (
-                                  <span className="text-[0.68rem] text-text-muted font-mono">Standard</span>
+                                  <div className="flex items-center gap-1.5 text-text-muted">
+                                    <span className="w-4 h-4 rounded-full bg-slate-300 dark:bg-slate-700 border border-glass-border inline-block" />
+                                    <span className="text-[0.65rem]">Standard</span>
+                                  </div>
                                 )}
+                              </td>
+                            )}
 
-                                {p.thickness && (
-                                  <span className="text-[0.62rem] text-text-muted font-mono">
-                                    Thickness: {p.thickness}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
+                            {/* Available Sizes (Multiple sizes chip tags) (if category tracks sizes) */}
+                            {categoryHasSizes && (
+                              <td className="py-3 px-3">
+                                <div className="flex flex-col gap-1">
+                                  {productSizes.length > 0 ? (
+                                    <div className="flex items-center gap-1 flex-wrap">
+                                      {productSizes.map((sizeStr) => (
+                                        <span 
+                                          key={sizeStr}
+                                          className="px-2 py-0.5 rounded-md bg-bg-tertiary border border-glass-border font-mono text-[0.68rem] font-bold text-text-primary shadow-2xs"
+                                        >
+                                          {sizeStr}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <span className="text-[0.68rem] text-text-muted font-mono">Standard</span>
+                                  )}
+
+                                  {p.thickness && (
+                                    <span className="text-[0.62rem] text-text-muted font-mono">
+                                      Thickness: {p.thickness}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                            )}
 
                             {/* Available Stock Units */}
                             <td className="py-3 px-3">
@@ -1275,14 +1355,14 @@ export default function ProductsView({
                             >
                               <td 
                                 onClick={(e) => e.stopPropagation()}
-                                colSpan={7} 
+                                colSpan={5 + (categoryHasColors ? 1 : 0) + (categoryHasSizes ? 1 : 0)} 
                                 className="p-3 sm:p-4"
                               >
                                 <div className="flex flex-col gap-3 animate-in fade-in duration-200">
                                   {/* Compact Top Action Bar without redundant headings */}
                                   <div className="flex items-center justify-between gap-2">
-                                    {/* Quick Search Shade filter */}
-                                    {productColors.length > 3 ? (
+                                    {/* Quick Search Shade filter (only if category tracks colors) */}
+                                    {categoryHasColors && productColors.length > 3 ? (
                                       <div className="relative">
                                         <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
                                         <input 
@@ -1304,7 +1384,13 @@ export default function ProductsView({
                                         )}
                                       </div>
                                     ) : (
-                                      <div />
+                                      <div className="text-[0.68rem] font-semibold text-text-muted">
+                                        {!categoryHasColors && categoryHasSizes 
+                                          ? `Size Breakdown (${productSizes.length} Sizes)` 
+                                          : !categoryHasColors && !categoryHasSizes 
+                                            ? 'Stock Level Adjuster' 
+                                            : ''}
+                                      </div>
                                     )}
 
                                     {/* Action Shortcuts */}
@@ -1334,8 +1420,9 @@ export default function ProductsView({
                                     </div>
                                   </div>
 
-                                  {/* COLOR-WISE & SIZE-WISE STOCK REGISTER TABLE */}
-                                  <div className="rounded-xl bg-bg-tertiary/70 border border-glass-border overflow-hidden p-2.5 sm:p-3">
+                                  {/* CASE 1: Category Tracks Colors (Color × Size Matrix) */}
+                                  {categoryHasColors ? (
+                                    <div className="rounded-xl bg-bg-tertiary/70 border border-glass-border overflow-hidden p-2.5 sm:p-3">
                                     {/* Matrix Register Table */}
                                     <div className="overflow-x-auto rounded-lg border border-glass-border/60">
                                       <table className="w-full text-left text-xs border-collapse">
@@ -1482,6 +1569,114 @@ export default function ProductsView({
                                       </table>
                                     </div>
                                   </div>
+                                ) : categoryHasSizes ? (
+                                  /* CASE 2: Category Tracks Sizes but NO Colors */
+                                  <div className="rounded-xl bg-bg-tertiary/70 border border-glass-border overflow-hidden p-2.5 sm:p-3">
+                                    <div className="overflow-x-auto rounded-lg border border-glass-border/60">
+                                      <table className="w-full text-left text-xs border-collapse">
+                                        <thead>
+                                          <tr className="bg-bg-secondary/90 border-b border-glass-border/60 text-[0.65rem] font-semibold text-text-muted uppercase">
+                                            <th className="py-2.5 px-3 min-w-[160px]">Size / Dimension</th>
+                                            <th className="py-2.5 px-3 text-center min-w-[160px]">Available Pieces (Stock)</th>
+                                            <th className="py-2.5 px-3 text-right min-w-[120px]">Value (₹)</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-glass-border/30">
+                                          {productSizes.map((sz) => {
+                                            const szStock = (p.sizeStocks && p.sizeStocks[sz] !== undefined)
+                                              ? p.sizeStocks[sz]
+                                              : Math.round(p.stock / Math.max(1, productSizes.length));
+                                            const szValue = szStock * p.unitPrice;
+
+                                            return (
+                                              <tr key={sz} className="hover:bg-bg-tertiary/40">
+                                                <td className="py-2.5 px-3 font-mono font-bold text-text-primary text-xs">
+                                                  {sz}
+                                                </td>
+                                                <td className="py-2.5 px-3 text-center">
+                                                  <div className="inline-flex items-center gap-1.5 bg-bg-secondary border border-glass-border px-2 py-1 rounded-lg">
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => handleAdjustSimpleStock(p, sz, -1)}
+                                                      disabled={szStock <= 0}
+                                                      className="w-5 h-5 rounded flex items-center justify-center text-text-muted hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
+                                                    >
+                                                      -
+                                                    </button>
+                                                    <span className="font-mono font-bold text-xs min-w-[32px] text-center text-text-primary">
+                                                      {szStock}
+                                                    </span>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => handleAdjustSimpleStock(p, sz, +1)}
+                                                      className="w-5 h-5 rounded flex items-center justify-center text-blue-400 hover:text-white hover:bg-blue-600 cursor-pointer"
+                                                    >
+                                                      +
+                                                    </button>
+                                                  </div>
+                                                </td>
+                                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-text-secondary text-xs">
+                                                  ₹{szValue.toLocaleString('en-IN')}
+                                                </td>
+                                              </tr>
+                                            );
+                                          })}
+                                        </tbody>
+                                        <tfoot>
+                                          <tr className="bg-bg-secondary/95 border-t border-glass-border font-bold">
+                                            <td className="py-2.5 px-3 text-text-primary text-xs">Total Stock Across Sizes:</td>
+                                            <td className="py-2.5 px-3 text-center font-mono text-emerald-400 text-xs">
+                                              {p.stock} {unitLabel}
+                                            </td>
+                                            <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
+                                              ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
+                                            </td>
+                                          </tr>
+                                        </tfoot>
+                                      </table>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  /* CASE 3: Category Tracks Neither Colors nor Sizes */
+                                  <div className="p-4 rounded-xl bg-bg-tertiary/70 border border-glass-border flex flex-col sm:flex-row items-center justify-between gap-4">
+                                    <div className="flex flex-col">
+                                      <span className="text-xs font-semibold text-text-primary">
+                                        Total Available Units ({p.name})
+                                      </span>
+                                      <span className="text-[0.68rem] text-text-muted">
+                                        Standard item without color or size variations
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-4">
+                                      <div className="inline-flex items-center gap-2 bg-bg-secondary border border-glass-border px-3 py-1.5 rounded-xl">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAdjustSimpleStock(p, undefined, -1)}
+                                          disabled={p.stock <= 0}
+                                          className="w-6 h-6 rounded flex items-center justify-center text-text-muted hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer text-sm font-bold"
+                                        >
+                                          -
+                                        </button>
+                                        <span className="font-mono font-bold text-sm min-w-[45px] text-center text-text-primary">
+                                          {p.stock} {unitLabel}
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAdjustSimpleStock(p, undefined, +1)}
+                                          className="w-6 h-6 rounded flex items-center justify-center text-blue-400 hover:text-white hover:bg-blue-600 cursor-pointer text-sm font-bold"
+                                        >
+                                          +
+                                        </button>
+                                      </div>
+                                      <div className="text-right">
+                                        <span className="text-[0.62rem] text-text-muted block">Valuation</span>
+                                        <span className="text-sm font-bold font-mono text-emerald-400">
+                                          ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+                                )}
 
 
                                 </div>
@@ -1586,70 +1781,74 @@ export default function ProductsView({
                   />
                 </div>
 
-                {/* Available Sizes (Multiple sizes supported) */}
-                <div className="flex flex-col gap-1 sm:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-text-muted font-medium">
-                      Available Sizes (Multiple sizes comma-separated) *
-                    </label>
-                    <span className="text-[0.62rem] text-text-muted">Click quick preset to add</span>
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="e.g. 8ft x 4ft, 7ft x 4ft, 8ft x 3ft"
-                    value={formSizes}
-                    onChange={(e) => setFormSizes(e.target.value)}
-                    className="glass-input font-mono"
-                    required
-                  />
-                  {/* Quick Preset Size Chips */}
-                  <div className="flex items-center gap-1 flex-wrap mt-1">
-                    {COMMON_SIZE_PRESETS.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => addSizePreset(preset)}
-                        className="px-1.5 py-0.5 rounded bg-bg-tertiary border border-glass-border hover:border-blue-500 text-[0.62rem] text-text-secondary cursor-pointer"
-                      >
-                        + {preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Colors (Circle swatches) */}
-                <div className="flex flex-col gap-1 sm:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <label className="text-text-muted font-medium">
-                      Available Colors (will render as Circles)
-                    </label>
-                    <span className="text-[0.62rem] text-text-muted">Click preset to add</span>
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="e.g. Snow White, Matte Black, Teak Wood, Ivory"
-                    value={formColors}
-                    onChange={(e) => setFormColors(e.target.value)}
-                    className="glass-input"
-                  />
-                  {/* Quick Color Chips */}
-                  <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                    {COMMON_COLOR_PRESETS.map((preset) => {
-                      const cStyle = getColorStyle(preset);
-                      return (
+                {/* Available Sizes (Multiple sizes supported - only if category has sizes) */}
+                {formHasSizes && (
+                  <div className="flex flex-col gap-1 sm:col-span-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-text-muted font-medium">
+                        Available Sizes (Multiple sizes comma-separated) *
+                      </label>
+                      <span className="text-[0.62rem] text-text-muted">Click quick preset to add</span>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="e.g. 8ft x 4ft, 7ft x 4ft, 8ft x 3ft"
+                      value={formSizes}
+                      onChange={(e) => setFormSizes(e.target.value)}
+                      className="glass-input font-mono"
+                      required={formHasSizes}
+                    />
+                    {/* Quick Preset Size Chips */}
+                    <div className="flex items-center gap-1 flex-wrap mt-1">
+                      {COMMON_SIZE_PRESETS.map((preset) => (
                         <button
                           key={preset}
                           type="button"
-                          onClick={() => addColorPreset(preset)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-tertiary border border-glass-border hover:border-blue-500 text-[0.62rem] text-text-secondary cursor-pointer"
+                          onClick={() => addSizePreset(preset)}
+                          className="px-1.5 py-0.5 rounded bg-bg-tertiary border border-glass-border hover:border-blue-500 text-[0.62rem] text-text-secondary cursor-pointer"
                         >
-                          <span style={{ backgroundColor: cStyle.backgroundColor }} className={`w-2.5 h-2.5 rounded-full ${cStyle.className}`} />
-                          <span>{preset}</span>
+                          + {preset}
                         </button>
-                      );
-                    })}
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
+
+                {/* Colors (Circle swatches - only if category has colors) */}
+                {formHasColors && (
+                  <div className="flex flex-col gap-1 sm:col-span-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-text-muted font-medium">
+                        Available Colors (will render as Circles)
+                      </label>
+                      <span className="text-[0.62rem] text-text-muted">Click preset to add</span>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="e.g. Snow White, Matte Black, Teak Wood, Ivory"
+                      value={formColors}
+                      onChange={(e) => setFormColors(e.target.value)}
+                      className="glass-input"
+                    />
+                    {/* Quick Color Chips */}
+                    <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                      {COMMON_COLOR_PRESETS.map((preset) => {
+                        const cStyle = getColorStyle(preset);
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => addColorPreset(preset)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-tertiary border border-glass-border hover:border-blue-500 text-[0.62rem] text-text-secondary cursor-pointer"
+                          >
+                            <span style={{ backgroundColor: cStyle.backgroundColor }} className={`w-2.5 h-2.5 rounded-full ${cStyle.className}`} />
+                            <span>{preset}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Stock Quantity */}
                 <div className="flex flex-col gap-1">
@@ -1876,6 +2075,80 @@ export default function ProductsView({
                   onChange={(e) => setNewCatDescription(e.target.value)}
                   className="glass-input font-medium"
                 />
+              </div>
+
+              {/* Product Variations Toggles (Colors & Sizes) */}
+              <div className="flex flex-col gap-2 pt-2 border-t border-glass-border">
+                <div className="flex items-center justify-between">
+                  <span className="text-text-muted font-semibold text-[0.7rem] uppercase tracking-wider">
+                    Variations Required? (Color & Size)
+                  </span>
+                  <span className="text-[0.62rem] text-text-muted">Uncheck if not needed</span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {/* Has Colors Option Card */}
+                  <div
+                    onClick={() => setNewCatHasColors(!newCatHasColors)}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all select-none ${
+                      newCatHasColors
+                        ? 'bg-purple-500/10 border-purple-500/40 text-text-primary'
+                        : 'bg-bg-tertiary/40 border-glass-border text-text-muted hover:border-glass-border-hover'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        newCatHasColors ? 'bg-purple-500/20 text-purple-400' : 'bg-bg-secondary text-text-muted'
+                      }`}>
+                        <Palette size={14} />
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="font-semibold text-xs text-text-primary">Colors / Shades</span>
+                        <span className="text-[0.62rem] text-text-muted">
+                          {newCatHasColors ? 'Multiple colors tracked' : 'No colors (Single tone)'}
+                        </span>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={newCatHasColors}
+                      onChange={(e) => setNewCatHasColors(e.target.checked)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-4 h-4 accent-purple-600 rounded cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Has Sizes Option Card */}
+                  <div
+                    onClick={() => setNewCatHasSizes(!newCatHasSizes)}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all select-none ${
+                      newCatHasSizes
+                        ? 'bg-blue-500/10 border-blue-500/40 text-text-primary'
+                        : 'bg-bg-tertiary/40 border-glass-border text-text-muted hover:border-glass-border-hover'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                        newCatHasSizes ? 'bg-blue-500/20 text-blue-400' : 'bg-bg-secondary text-text-muted'
+                      }`}>
+                        <Maximize2 size={14} />
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="font-semibold text-xs text-text-primary">Multiple Sizes</span>
+                        <span className="text-[0.62rem] text-text-muted">
+                          {newCatHasSizes ? 'Multiple sizes tracked' : 'Standard / No sizes'}
+                        </span>
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={newCatHasSizes}
+                      onChange={(e) => setNewCatHasSizes(e.target.checked)}
+                      onClick={(e) => e.stopPropagation()}
+                      className="w-4 h-4 accent-blue-600 rounded cursor-pointer"
+                    />
+                  </div>
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-glass-border">

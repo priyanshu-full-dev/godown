@@ -4,6 +4,8 @@ export interface CategoryItem {
   defaultUnit?: string;
   description?: string;
   color?: string;
+  hasColors?: boolean;
+  hasSizes?: boolean;
 }
 
 export interface Product {

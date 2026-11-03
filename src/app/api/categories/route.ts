@@ -8,25 +8,33 @@ const DEFAULT_CATEGORIES = [
     name: 'Boards',
     defaultUnit: 'Sheets',
     description: 'PVC Foam Boards, WPC Solid Sheets & Particle Boards',
-    color: 'blue'
+    color: 'blue',
+    hasColors: true,
+    hasSizes: true
   },
   {
     name: 'Laminates',
     defaultUnit: 'Sheets',
     description: 'High-Gloss Acrylics, Decorative Woodgrain & Matte Sheets',
-    color: 'purple'
+    color: 'purple',
+    hasColors: true,
+    hasSizes: true
   },
   {
     name: 'Hardware',
     defaultUnit: 'Pcs',
     description: 'Soft-Close Hinges, Drawer Channels, Screws & Fittings',
-    color: 'amber'
+    color: 'amber',
+    hasColors: false,
+    hasSizes: true
   },
   {
     name: 'Adhesives',
     defaultUnit: 'Buckets',
     description: 'Marine Waterproof Glue, Contact Adhesives & Sealants',
-    color: 'emerald'
+    color: 'emerald',
+    hasColors: false,
+    hasSizes: true
   }
 ];
 
@@ -55,7 +63,9 @@ export async function GET() {
         name: cat,
         defaultUnit: 'Units',
         description: `${cat} Inventory`,
-        color: 'cyan'
+        color: 'cyan',
+        hasColors: true,
+        hasSizes: true
       }));
       await CategoryModel.insertMany(newEntries);
       categories = await CategoryModel.find({}).sort({ createdAt: 1 }).lean<ICategory[]>();
@@ -66,7 +76,9 @@ export async function GET() {
       name: c.name,
       defaultUnit: c.defaultUnit || 'Units',
       description: c.description || '',
-      color: c.color || 'blue'
+      color: c.color || 'blue',
+      hasColors: c.hasColors !== false,
+      hasSizes: c.hasSizes !== false
     }));
 
     return NextResponse.json({ success: true, data: formatted });
@@ -84,7 +96,7 @@ export async function POST(req: NextRequest) {
   try {
     await connectToDatabase();
     const body = await req.json();
-    const { name, defaultUnit, description, color } = body;
+    const { name, defaultUnit, description, color, hasColors, hasSizes } = body;
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return NextResponse.json(
@@ -111,7 +123,9 @@ export async function POST(req: NextRequest) {
       name: trimmedName,
       defaultUnit: (defaultUnit || 'Sheets').trim(),
       description: (description || '').trim(),
-      color: (color || 'blue').trim()
+      color: (color || 'blue').trim(),
+      hasColors: hasColors !== false,
+      hasSizes: hasSizes !== false
     });
 
     return NextResponse.json({
@@ -121,7 +135,9 @@ export async function POST(req: NextRequest) {
         name: newCategory.name,
         defaultUnit: newCategory.defaultUnit,
         description: newCategory.description,
-        color: newCategory.color
+        color: newCategory.color,
+        hasColors: newCategory.hasColors !== false,
+        hasSizes: newCategory.hasSizes !== false
       }
     });
   } catch (error) {
