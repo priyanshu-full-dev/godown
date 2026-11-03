@@ -2,25 +2,66 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import ProductsView from '@/components/products/ProductsView';
-import { Product, INITIAL_PRODUCTS } from '@/lib/data';
+import { Product, CategoryItem, INITIAL_PRODUCTS } from '@/lib/data';
+
+const DEFAULT_CATEGORIES: CategoryItem[] = [
+  {
+    name: 'Boards',
+    defaultUnit: 'Sheets',
+    description: 'PVC Foam Boards, WPC Solid Sheets & Particle Boards',
+    color: 'blue'
+  },
+  {
+    name: 'Laminates',
+    defaultUnit: 'Sheets',
+    description: 'High-Gloss Acrylics, Decorative Woodgrain & Matte Sheets',
+    color: 'purple'
+  },
+  {
+    name: 'Hardware',
+    defaultUnit: 'Pcs',
+    description: 'Soft-Close Hinges, Drawer Channels, Screws & Fittings',
+    color: 'amber'
+  },
+  {
+    name: 'Adhesives',
+    defaultUnit: 'Buckets',
+    description: 'Marine Waterproof Glue, Contact Adhesives & Sealants',
+    color: 'emerald'
+  }
+];
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [categories, setCategories] = useState<CategoryItem[]>(DEFAULT_CATEGORIES);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Load products from MongoDB Atlas API on mount
+  // Load products & categories from MongoDB Atlas API on mount
   useEffect(() => {
     let isCancelled = false;
 
-    async function loadProducts() {
+    async function loadData() {
       try {
-        const prodRes = await fetch('/api/products');
-        const prodData = await prodRes.json();
-        if (!isCancelled && Array.isArray(prodData.data) && prodData.data.length > 0) {
-          setProducts(prodData.data);
+        const [prodRes, catRes] = await Promise.allSettled([
+          fetch('/api/products'),
+          fetch('/api/categories')
+        ]);
+
+        if (prodRes.status === 'fulfilled') {
+          const prodData = await prodRes.value.json();
+          if (!isCancelled && Array.isArray(prodData.data) && prodData.data.length > 0) {
+            setProducts(prodData.data);
+          }
+        }
+
+        if (catRes.status === 'fulfilled') {
+          const catData = await catRes.value.json();
+          if (!isCancelled && Array.isArray(catData.data) && catData.data.length > 0) {
+            setCategories(catData.data);
+          }
         }
       } catch (err) {
-        console.error('Failed to load products from MongoDB:', err);
+        console.error('Failed to load products/categories from MongoDB:', err);
       } finally {
         if (!isCancelled) {
           setIsLoading(false);
@@ -28,11 +69,45 @@ export default function ProductsPage() {
       }
     }
 
-    loadProducts();
+    loadData();
 
     return () => {
       isCancelled = true;
     };
+  }, []);
+
+  const handleAddCategory = useCallback(async (newCategory: CategoryItem) => {
+    const tempId = `cat-${Date.now()}`;
+    const optimisticCategory: CategoryItem = {
+      ...newCategory,
+      id: tempId
+    };
+
+    setCategories(prev => {
+      const exists = prev.some(c => c.name.toLowerCase() === newCategory.name.toLowerCase());
+      if (exists) return prev;
+      return [...prev, optimisticCategory];
+    });
+
+    try {
+      const res = await fetch('/api/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newCategory)
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setCategories(prev => prev.map(c => c.id === tempId ? data.data : c));
+        return { success: true };
+      } else {
+        // Rollback
+        setCategories(prev => prev.filter(c => c.id !== tempId));
+        return { success: false, error: data.error || 'Failed to add category' };
+      }
+    } catch (err) {
+      console.error('Failed to save category to MongoDB:', err);
+      return { success: false, error: 'Network error while saving category' };
+    }
   }, []);
 
   const handleAddProduct = useCallback(async (newProduct: Omit<Product, 'id'>) => {
@@ -107,6 +182,8 @@ export default function ProductsPage() {
   return (
     <ProductsView 
       products={products}
+      categories={categories}
+      onAddCategory={handleAddCategory}
       onAddProduct={handleAddProduct}
       onUpdateProduct={handleUpdateProduct}
       onDeleteProduct={handleDeleteProduct}

@@ -17,12 +17,15 @@ import {
   ChevronDown,
   Boxes,
   Palette,
-  Maximize2
+  Maximize2,
+  FolderPlus
 } from 'lucide-react';
-import { Product } from '../../lib/data';
+import { Product, CategoryItem } from '../../lib/data';
 
 interface ProductsViewProps {
   products: Product[];
+  categories?: CategoryItem[];
+  onAddCategory?: (category: CategoryItem) => Promise<{ success: boolean; error?: string }>;
   onAddProduct: (product: Omit<Product, 'id'>) => Promise<void>;
   onUpdateProduct: (product: Product) => Promise<void>;
   onDeleteProduct: (id: string) => Promise<void>;
@@ -70,6 +73,70 @@ const CATEGORY_THEMES: Record<string, {
     description: 'Marine Waterproof Glue, Contact Adhesives & Sealants'
   }
 };
+
+const COLOR_THEME_MAP: Record<string, { badge: string; dot: string; iconBg: string; border: string }> = {
+  blue: {
+    badge: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/20',
+    dot: 'bg-blue-500',
+    iconBg: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
+    border: 'hover:border-blue-500/50'
+  },
+  purple: {
+    badge: 'bg-purple-500/15 text-purple-600 dark:text-purple-400 border-purple-500/20',
+    dot: 'bg-purple-500',
+    iconBg: 'bg-purple-500/15 text-purple-600 dark:text-purple-400',
+    border: 'hover:border-purple-500/50'
+  },
+  amber: {
+    badge: 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20',
+    dot: 'bg-amber-500',
+    iconBg: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+    border: 'hover:border-amber-500/50'
+  },
+  emerald: {
+    badge: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20',
+    dot: 'bg-emerald-500',
+    iconBg: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400',
+    border: 'hover:border-emerald-500/50'
+  },
+  rose: {
+    badge: 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/20',
+    dot: 'bg-rose-500',
+    iconBg: 'bg-rose-500/15 text-rose-600 dark:text-rose-400',
+    border: 'hover:border-rose-500/50'
+  },
+  cyan: {
+    badge: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400 border-cyan-500/20',
+    dot: 'bg-cyan-500',
+    iconBg: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-400',
+    border: 'hover:border-cyan-500/50'
+  },
+  orange: {
+    badge: 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/20',
+    dot: 'bg-orange-500',
+    iconBg: 'bg-orange-500/15 text-orange-600 dark:text-orange-400',
+    border: 'hover:border-orange-500/50'
+  },
+  indigo: {
+    badge: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/20',
+    dot: 'bg-indigo-500',
+    iconBg: 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
+    border: 'hover:border-indigo-500/50'
+  }
+};
+
+function getCategoryTheme(catName: string, colorHint?: string) {
+  if (CATEGORY_THEMES[catName]) {
+    return CATEGORY_THEMES[catName];
+  }
+  const colorKey = colorHint || 'purple';
+  const theme = COLOR_THEME_MAP[colorKey] || COLOR_THEME_MAP.purple;
+  return {
+    ...theme,
+    defaultUnit: 'Units',
+    description: `${catName} products & inventory`
+  };
+}
 
 // Rich color palette mappings for warehouse materials
 const COLOR_PALETTES: Record<string, { bg: string; border?: string }> = {
@@ -247,6 +314,8 @@ export function getColorSizeBreakdown(product: Product): Record<string, Record<s
 
 export default function ProductsView({
   products,
+  categories,
+  onAddCategory,
   onAddProduct,
   onUpdateProduct,
   onDeleteProduct
@@ -256,6 +325,15 @@ export default function ProductsView({
 
   const [searchTerm, setSearchTerm] = useState('');
   const [stockFilter, setStockFilter] = useState<'All' | 'in_stock' | 'low_stock' | 'out_of_stock'>('All');
+
+  // Category Modal States
+  const [isAddCategoryModalOpen, setIsAddCategoryModalOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatUnit, setNewCatUnit] = useState('Sheets');
+  const [newCatDescription, setNewCatDescription] = useState('');
+  const [newCatColor, setNewCatColor] = useState('purple');
+  const [catError, setCatError] = useState('');
+  const [isSubmittingCat, setIsSubmittingCat] = useState(false);
 
   // Modal States
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -335,6 +413,8 @@ export default function ProductsView({
   const categoryStats = useMemo(() => {
     const map = new Map<string, {
       name: string;
+      color?: string;
+      description?: string;
       productsCount: number;
       totalUnits: number;
       lowStockCount: number;
@@ -344,17 +424,28 @@ export default function ProductsView({
       unitType: string;
     }>();
 
-    // Standard categories
-    ['Boards', 'Laminates', 'Hardware', 'Adhesives'].forEach((cat) => {
-      map.set(cat, {
-        name: cat,
+    // Standard base categories from props or defaults
+    const baseList: CategoryItem[] = (categories && categories.length > 0)
+      ? categories
+      : [
+          { name: 'Boards', defaultUnit: 'Sheets', description: 'PVC Foam Boards, WPC Solid Sheets & Particle Boards', color: 'blue' },
+          { name: 'Laminates', defaultUnit: 'Sheets', description: 'High-Gloss Acrylics, Decorative Woodgrain & Matte Sheets', color: 'purple' },
+          { name: 'Hardware', defaultUnit: 'Pcs', description: 'Soft-Close Hinges, Drawer Channels, Screws & Fittings', color: 'amber' },
+          { name: 'Adhesives', defaultUnit: 'Buckets', description: 'Marine Waterproof Glue, Contact Adhesives & Sealants', color: 'emerald' },
+        ];
+
+    baseList.forEach((cat) => {
+      map.set(cat.name, {
+        name: cat.name,
+        color: cat.color || 'purple',
+        description: cat.description || '',
         productsCount: 0,
         totalUnits: 0,
         lowStockCount: 0,
         totalValue: 0,
         availableColors: new Set<string>(),
         availableSizes: new Set<string>(),
-        unitType: CATEGORY_THEMES[cat]?.defaultUnit || 'Units'
+        unitType: cat.defaultUnit || CATEGORY_THEMES[cat.name]?.defaultUnit || 'Units'
       });
     });
 
@@ -364,6 +455,8 @@ export default function ProductsView({
       if (!entry) {
         entry = {
           name: cat,
+          color: 'cyan',
+          description: '',
           productsCount: 0,
           totalUnits: 0,
           lowStockCount: 0,
@@ -396,7 +489,52 @@ export default function ProductsView({
     });
 
     return Array.from(map.values());
-  }, [products]);
+  }, [products, categories]);
+
+  // Handle Category Creation
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCatName.trim()) return;
+
+    const trimmed = newCatName.trim();
+    const existing = categoryStats.some(c => c.name.toLowerCase() === trimmed.toLowerCase());
+    if (existing) {
+      setCatError(`Category "${trimmed}" already exists.`);
+      return;
+    }
+
+    setIsSubmittingCat(true);
+    setCatError('');
+
+    try {
+      const newCat: CategoryItem = {
+        name: trimmed,
+        defaultUnit: newCatUnit.trim(),
+        description: newCatDescription.trim(),
+        color: newCatColor
+      };
+
+      if (onAddCategory) {
+        const res = await onAddCategory(newCat);
+        if (!res.success) {
+          setCatError(res.error || 'Failed to add category');
+          setIsSubmittingCat(false);
+          return;
+        }
+      }
+
+      setIsAddCategoryModalOpen(false);
+      setNewCatName('');
+      setNewCatDescription('');
+      setNewCatUnit('Sheets');
+      setNewCatColor('purple');
+    } catch (err) {
+      console.error('Error adding category:', err);
+      setCatError('An unexpected error occurred');
+    } finally {
+      setIsSubmittingCat(false);
+    }
+  };
 
   // Overall Global Stats
   const totalProducts = products.length;
@@ -595,13 +733,28 @@ export default function ProductsView({
           </div>
         </div>
 
-        <button
-          onClick={() => handleOpenAdd()}
-          className="glass-button primary text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer shadow-xs shrink-0"
-        >
-          <Plus size={15} />
-          <span>Add Product</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setCatError('');
+              setIsAddCategoryModalOpen(true);
+            }}
+            className="glass-button text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-semibold border border-glass-border hover:bg-white/10 text-text-primary cursor-pointer shadow-xs transition-colors"
+          >
+            <FolderPlus size={15} className="text-purple-400" />
+            <span>Add Category</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleOpenAdd()}
+            className="glass-button primary text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer shadow-xs"
+          >
+            <Plus size={15} />
+            <span>Add Product</span>
+          </button>
+        </div>
       </div>
 
       {/* ============================================================== */}
@@ -692,14 +845,7 @@ export default function ProductsView({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {categoryStats.map((cat) => {
-              const theme = CATEGORY_THEMES[cat.name] || {
-                badge: 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/20',
-                dot: 'bg-blue-500',
-                iconBg: 'bg-blue-500/15 text-blue-600 dark:text-blue-400',
-                border: 'hover:border-blue-500/50',
-                defaultUnit: cat.unitType || 'Units',
-                description: 'Warehouse products & accessories'
-              };
+              const theme = getCategoryTheme(cat.name, cat.color);
 
               const colorsList = Array.from(cat.availableColors);
               const sizesList = Array.from(cat.availableSizes).slice(0, 4);
@@ -823,6 +969,27 @@ export default function ProductsView({
                 </div>
               );
             })}
+
+            {/* Quick Add Category Card */}
+            <div
+              onClick={() => {
+                setCatError('');
+                setIsAddCategoryModalOpen(true);
+              }}
+              className="glass-panel p-4 rounded-xl border border-dashed border-glass-border hover:border-purple-500/50 flex flex-col items-center justify-center gap-3 cursor-pointer transition-all hover:scale-[1.01] hover:bg-purple-500/5 min-h-[220px] group text-center"
+            >
+              <div className="w-11 h-11 rounded-2xl bg-purple-500/10 text-purple-400 group-hover:scale-110 flex items-center justify-center transition-transform shadow-xs">
+                <FolderPlus size={22} />
+              </div>
+              <div className="flex flex-col items-center">
+                <h4 className="font-bold text-sm text-text-primary group-hover:text-purple-400 transition-colors">
+                  + Add Category
+                </h4>
+                <p className="text-[0.68rem] text-text-muted mt-1 max-w-[170px] leading-relaxed">
+                  Click to add a new product category to your godown
+                </p>
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1363,18 +1530,21 @@ export default function ProductsView({
                   <select
                     value={formCategory}
                     onChange={(e) => {
-                      setFormCategory(e.target.value);
+                      const selected = e.target.value;
+                      setFormCategory(selected);
                       if (!editingProduct) {
-                        setFormUnit(CATEGORY_THEMES[e.target.value]?.defaultUnit || 'Units');
+                        const theme = getCategoryTheme(selected);
+                        setFormUnit(theme.defaultUnit || 'Units');
                       }
                     }}
                     className="glass-input cursor-pointer font-medium"
                     required
                   >
-                    <option value="Boards">Boards & Sheets</option>
-                    <option value="Laminates">Laminates & Acrylic</option>
-                    <option value="Hardware">Hardware & Fittings</option>
-                    <option value="Adhesives">Adhesives & Chemicals</option>
+                    {categoryStats.map((cat) => (
+                      <option key={cat.name} value={cat.name}>
+                        {cat.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -1598,6 +1768,144 @@ export default function ProductsView({
                 Yes, Delete
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* ADD CATEGORY MODAL                                             */}
+      {/* ============================================================== */}
+      {isAddCategoryModalOpen && (
+        <div 
+          className="fixed inset-0 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 z-50 animate-in fade-in duration-200"
+          onClick={() => !isSubmittingCat && setIsAddCategoryModalOpen(false)}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="glass-panel w-full max-w-md p-5 rounded-2xl flex flex-col gap-4 shadow-2xl border border-glass-border bg-bg-secondary"
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-glass-border">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center">
+                  <FolderPlus size={18} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-text-primary">Add New Category</h3>
+                  <p className="text-[0.68rem] text-text-muted">Godown me nayi product category add karein</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAddCategoryModalOpen(false)}
+                disabled={isSubmittingCat}
+                className="text-text-muted hover:text-text-primary p-1.5 rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {catError && (
+              <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
+                <AlertTriangle size={14} className="shrink-0" />
+                <span>{catError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleCreateCategory} className="flex flex-col gap-3 text-xs">
+              <div className="flex flex-col gap-1">
+                <label className="text-text-muted font-medium">Category Name *</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Plywood, Edge Banding, Glass, Tools, Timber..."
+                  value={newCatName}
+                  onChange={(e) => {
+                    setNewCatName(e.target.value);
+                    if (catError) setCatError('');
+                  }}
+                  className="glass-input font-medium"
+                  required
+                  autoFocus
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label className="text-text-muted font-medium">Default Unit *</label>
+                  <select
+                    value={newCatUnit}
+                    onChange={(e) => setNewCatUnit(e.target.value)}
+                    className="glass-input cursor-pointer font-medium"
+                  >
+                    <option value="Sheets">Sheets</option>
+                    <option value="Pcs">Pcs (Pieces)</option>
+                    <option value="Boxes">Boxes</option>
+                    <option value="Rolls">Rolls</option>
+                    <option value="Buckets">Buckets</option>
+                    <option value="Kg">Kg</option>
+                    <option value="Meters">Meters</option>
+                    <option value="Bundles">Bundles</option>
+                    <option value="Tins">Tins</option>
+                    <option value="Units">Units</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-text-muted font-medium">Card Color Theme</label>
+                  <select
+                    value={newCatColor}
+                    onChange={(e) => setNewCatColor(e.target.value)}
+                    className="glass-input cursor-pointer font-medium"
+                  >
+                    <option value="purple">Purple Theme</option>
+                    <option value="blue">Blue Theme</option>
+                    <option value="amber">Amber / Orange Theme</option>
+                    <option value="emerald">Emerald / Green Theme</option>
+                    <option value="rose">Rose / Red Theme</option>
+                    <option value="cyan">Cyan / Sky Theme</option>
+                    <option value="indigo">Indigo Theme</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="text-text-muted font-medium">Description (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Commercial, Marine & BWP Plywood sheets"
+                  value={newCatDescription}
+                  onChange={(e) => setNewCatDescription(e.target.value)}
+                  className="glass-input font-medium"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-glass-border">
+                <button
+                  type="button"
+                  onClick={() => setIsAddCategoryModalOpen(false)}
+                  disabled={isSubmittingCat}
+                  className="glass-button text-xs py-1.5 px-3 rounded-lg text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingCat || !newCatName.trim()}
+                  className="glass-button primary text-xs py-1.5 px-4 rounded-lg font-semibold bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  {isSubmittingCat ? (
+                    <>
+                      <div className="w-3.5 h-3.5 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <FolderPlus size={14} />
+                      <span>Create Category</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

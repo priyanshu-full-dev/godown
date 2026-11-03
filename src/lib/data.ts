@@ -1,3 +1,11 @@
+export interface CategoryItem {
+  id?: string;
+  name: string;
+  defaultUnit?: string;
+  description?: string;
+  color?: string;
+}
+
 export interface Product {
   id: string;
   name: string;
