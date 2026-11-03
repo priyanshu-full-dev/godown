@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import { 
   Users, 
   UserCheck, 
@@ -28,6 +29,7 @@ import EmployeeDetailView from './EmployeeDetailView';
 interface AttendanceViewProps {
   employees: Employee[];
   attendanceRecords: AttendanceRecord[];
+  initialEmployeeId?: string | null;
   onUpdateAttendance: (updatedRecord: AttendanceRecord) => void;
   onAddEmployee: (newEmployee: Omit<Employee, 'id'>) => void;
   onRecordAttendance: (newRecord: Omit<AttendanceRecord, 'id'>) => void;
@@ -72,12 +74,14 @@ function getAvatarStyle(initials: string, name: string): string {
 export default function AttendanceView({
   employees,
   attendanceRecords,
+  initialEmployeeId,
   onUpdateAttendance,
   onAddEmployee,
   onRecordAttendance,
   onMarkAllPresent,
   onDateChange
 }: AttendanceViewProps) {
+  const router = useRouter();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | AttendanceStatus>('All');
   const [selectedDate, setSelectedDate] = useState<string>(
@@ -91,7 +95,24 @@ export default function AttendanceView({
     }
   };
 
-  const [selectedEmployeeForDetail, setSelectedEmployeeForDetail] = useState<Employee | null>(null);
+  const [internalEmployeeForDetail, setInternalEmployeeForDetail] = useState<Employee | null>(null);
+
+  const selectedEmployeeForDetail = useMemo(() => {
+    if (initialEmployeeId) {
+      return employees.find(e => e.id.toLowerCase() === initialEmployeeId.toLowerCase()) || null;
+    }
+    return internalEmployeeForDetail;
+  }, [initialEmployeeId, employees, internalEmployeeForDetail]);
+
+  const handleOpenEmployeeDetail = (emp: Employee) => {
+    setInternalEmployeeForDetail(emp);
+    router.push(`/attendance/${encodeURIComponent(emp.id)}`);
+  };
+
+  const handleBackToAttendanceList = () => {
+    setInternalEmployeeForDetail(null);
+    router.push('/attendance');
+  };
 
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
   const yesterdayStr = useMemo(() => {
@@ -551,7 +572,7 @@ export default function AttendanceView({
       <EmployeeDetailView
         employee={selectedEmployeeForDetail}
         attendanceRecords={attendanceRecords}
-        onBack={() => setSelectedEmployeeForDetail(null)}
+        onBack={handleBackToAttendanceList}
         onUpdateAttendance={onUpdateAttendance}
         onRecordAttendance={onRecordAttendance}
       />
@@ -781,7 +802,7 @@ export default function AttendanceView({
                       {/* Employee Info */}
                       <td className="py-3.5 px-4">
                         <div 
-                          onClick={() => emp && setSelectedEmployeeForDetail(emp)}
+                          onClick={() => emp && handleOpenEmployeeDetail(emp)}
                           className="flex items-center gap-2.5 cursor-pointer group"
                           title="Click to view worker profile"
                         >
@@ -917,7 +938,7 @@ export default function AttendanceView({
                 >
                   {/* Left: Employee Avatar + Name (single line, click to view inner details) */}
                   <div 
-                    onClick={() => emp && setSelectedEmployeeForDetail(emp)}
+                    onClick={() => emp && handleOpenEmployeeDetail(emp)}
                     className="flex items-center gap-2.5 min-w-0 cursor-pointer group flex-1"
                     title="Click to view worker details"
                   >

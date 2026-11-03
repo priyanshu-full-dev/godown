@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { 
   Package, 
   Menu, 
@@ -10,7 +10,8 @@ import {
   Calendar,
   Sun,
   Moon,
-  UserCheck
+  UserCheck,
+  ArrowLeft
 } from 'lucide-react';
 
 export interface NavigationItem {
@@ -39,6 +40,13 @@ export default function AppLayout({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const pathname = usePathname();
+  const router = useRouter();
+
+  const isProductsSubRoute = Boolean(pathname && pathname.startsWith('/products/') && pathname !== '/products');
+  const isAttendanceSubRoute = Boolean(pathname && pathname.startsWith('/attendance/') && pathname !== '/attendance');
+
+  const currentCategory = isProductsSubRoute ? decodeURIComponent((pathname || '').replace('/products/', '')) : null;
+  const currentWorkerId = isAttendanceSubRoute ? decodeURIComponent((pathname || '').replace('/attendance/', '')) : null;
 
   // Determine active item from current route or props fallback
   const getActiveItemId = () => {
@@ -151,7 +159,47 @@ export default function AppLayout({
             >
               <Menu size={20} />
             </button>
-            <h1 className="text-base sm:text-lg lg:text-xl font-semibold text-text-primary">{getPageTitle()}</h1>
+            {isProductsSubRoute ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => router.push('/products')}
+                  className="glass-button py-1 px-2 sm:py-1.5 sm:px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-text-primary hover:bg-bg-tertiary cursor-pointer shrink-0"
+                  title="Back to All Categories"
+                >
+                  <ArrowLeft size={14} />
+                  <span className="hidden sm:inline">Back</span>
+                </button>
+                <div className="flex items-center gap-1.5 text-sm sm:text-base font-semibold text-text-primary truncate">
+                  <Link href="/products" className="text-text-muted hover:text-text-primary transition-colors">
+                    Products
+                  </Link>
+                  <span className="text-text-muted text-xs font-normal">/</span>
+                  <span className="truncate">{currentCategory}</span>
+                </div>
+              </div>
+            ) : isAttendanceSubRoute ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => router.push('/attendance')}
+                  className="glass-button py-1 px-2 sm:py-1.5 sm:px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-text-primary hover:bg-bg-tertiary cursor-pointer shrink-0"
+                  title="Back to Attendance Roster"
+                >
+                  <ArrowLeft size={14} />
+                  <span className="hidden sm:inline">Back</span>
+                </button>
+                <div className="flex items-center gap-1.5 text-sm sm:text-base font-semibold text-text-primary truncate">
+                  <Link href="/attendance" className="text-text-muted hover:text-text-primary transition-colors">
+                    Attendance
+                  </Link>
+                  <span className="text-text-muted text-xs font-normal">/</span>
+                  <span className="truncate">Worker Profile ({currentWorkerId})</span>
+                </div>
+              </div>
+            ) : (
+              <h1 className="text-base sm:text-lg lg:text-xl font-semibold text-text-primary">{getPageTitle()}</h1>
+            )}
           </div>
 
           <div className="flex items-center gap-3">
