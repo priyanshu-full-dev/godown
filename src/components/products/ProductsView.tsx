@@ -261,6 +261,37 @@ function getColorStyle(colorName: string): { backgroundColor: string; className:
   return { backgroundColor: '#60a5fa', className: 'border border-black/10' };
 }
 
+// Helper to filter colors by search term (matches color name, explicit code, or fallback SH-01/SH-02 code)
+export function getMatchingColors(productColors: string[], term: string): string[] {
+  if (!term || !term.trim()) return productColors;
+  const lowerTerm = term.toLowerCase().trim();
+  const cleanTerm = lowerTerm.replace(/[^a-z0-9]/gi, '');
+  if (!cleanTerm) return productColors;
+
+  return productColors.filter((c, cIdx) => {
+    const info = parseColorAndCode(c);
+    const origIdx = productColors.indexOf(c);
+    const safeIdx = origIdx >= 0 ? origIdx : cIdx;
+    const fallbackCode = `sh-${String(safeIdx + 1).padStart(2, '0')}`;
+    const fallbackShort = `sh-${safeIdx + 1}`;
+    const cleanFallback = fallbackCode.replace(/[^a-z0-9]/gi, '');
+    const cleanShort = fallbackShort.replace(/[^a-z0-9]/gi, '');
+    const cleanExplicit = (info.code || '').toLowerCase().replace(/[^a-z0-9]/gi, '');
+
+    const rawMatches = c.toLowerCase().includes(lowerTerm) || info.name.toLowerCase().includes(lowerTerm);
+    const codeMatches = (info.code && info.code.toLowerCase().includes(lowerTerm)) ||
+      fallbackCode.includes(lowerTerm) ||
+      fallbackShort.includes(lowerTerm);
+    const cleanMatches = cleanTerm.length > 0 && (
+      (cleanExplicit && (cleanExplicit.includes(cleanTerm) || cleanTerm.includes(cleanExplicit))) ||
+      cleanFallback.includes(cleanTerm) ||
+      cleanTerm.includes(cleanFallback) ||
+      cleanShort === cleanTerm
+    );
+    return rawMatches || codeMatches || cleanMatches;
+  });
+}
+
 // Preset quick chips for colors in modal
 const COMMON_COLOR_PRESETS = ['Bright Silver', 'Champagne Gold', 'Snow White', 'Jet Black', 'Bright Red', 'Fine Copper', 'Burmese Teak', 'Sea Blue'];
 
@@ -408,6 +439,7 @@ export default function ProductsView({
 
   // Expandable Row State
   const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
+  const [collapsedAutoId, setCollapsedAutoId] = useState<string | null>(null);
 
   // Color filter within expanded drawer
   const [colorFilterTerm, setColorFilterTerm] = useState('');
@@ -613,25 +645,7 @@ export default function ProductsView({
         p.name.toLowerCase().includes(term) ||
         p.code.toLowerCase().includes(term) ||
         p.code.toLowerCase().replace(/[^a-z0-9]/gi, '').includes(cleanTerm) ||
-        Boolean(p.colors && p.colors.some((c, cIdx) => {
-          const info = parseColorAndCode(c);
-          const fallbackCode = `sh-${String(cIdx + 1).padStart(2, '0')}`;
-          const fallbackShort = `sh-${cIdx + 1}`;
-          const cleanFallback = fallbackCode.replace(/[^a-z0-9]/gi, '');
-          const cleanShort = fallbackShort.replace(/[^a-z0-9]/gi, '');
-          const cleanExplicit = (info.code || '').toLowerCase().replace(/[^a-z0-9]/gi, '');
-          const rawMatches = c.toLowerCase().includes(term) || info.name.toLowerCase().includes(term);
-          const codeMatches = (info.code && info.code.toLowerCase().includes(term)) ||
-            fallbackCode.includes(term) ||
-            fallbackShort.includes(term);
-          const cleanMatches = cleanTerm.length > 0 && (
-            (cleanExplicit && (cleanExplicit.includes(cleanTerm) || cleanTerm.includes(cleanExplicit))) ||
-            cleanFallback.includes(cleanTerm) ||
-            cleanTerm.includes(cleanFallback) ||
-            cleanShort === cleanTerm
-          );
-          return rawMatches || codeMatches || cleanMatches;
-        })) ||
+        Boolean(p.colors && p.colors.length > 0 && getMatchingColors(p.colors, term).length > 0) ||
         pSizes.some(s => s.toLowerCase().includes(term) || s.toLowerCase().replace(/[^a-z0-9]/gi, '').includes(cleanTerm)) ||
         (p.thickness && p.thickness.toLowerCase().includes(term)) ||
         (p.description && p.description.toLowerCase().includes(term)) ||
@@ -645,6 +659,38 @@ export default function ProductsView({
       return matchesSearch && matchesStock;
     });
   }, [products, selectedCategory, searchTerm, stockFilter]);
+
+  // Auto-expand row ID when searching for a specific shade / color
+  const autoExpandedId = useMemo(() => {
+    if (searchTerm.trim() && filteredProducts.length === 1) {
+      const p = filteredProducts[0];
+      const match = getMatchingColors(p.colors || [], searchTerm);
+      if (match.length > 0 && match.length < (p.colors?.length || 0)) {
+        return p.code || p.id;
+      }
+    }
+    return null;
+  }, [searchTerm, filteredProducts]);
+
+  const handleToggleExpand = (p: Product) => {
+    const pKey = p.code || p.id;
+    const isCurrentlyExpanded = Boolean(
+      (expandedProductId && (expandedProductId === p.id || (p.code && expandedProductId === p.code))) ||
+      (autoExpandedId === pKey && collapsedAutoId !== pKey)
+    );
+
+    if (isCurrentlyExpanded) {
+      if (autoExpandedId === pKey) {
+        setCollapsedAutoId(pKey);
+      }
+      setExpandedProductId(null);
+    } else {
+      if (collapsedAutoId === pKey) {
+        setCollapsedAutoId(null);
+      }
+      setExpandedProductId(pKey);
+    }
+  };
 
   // Open Modal for Add
   const handleOpenAdd = (defaultCat?: string) => {
@@ -817,59 +863,60 @@ export default function ProductsView({
       : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
     const productColors = p.colors || [];
     const colorMatrix = getColorSizeBreakdown(p);
-    const displayedColors = productColors.filter((c, idx) => {
-      if (!colorFilterTerm) return true;
-      const term = colorFilterTerm.toLowerCase().trim();
-      if (!term) return true;
-      const cleanTerm = term.replace(/[^a-z0-9]/gi, '');
-      const info = parseColorAndCode(c);
-      const origIdx = productColors.indexOf(c);
-      const safeIdx = origIdx >= 0 ? origIdx : idx;
-      const fallbackCode = `sh-${String(safeIdx + 1).padStart(2, '0')}`;
-      const fallbackShort = `sh-${safeIdx + 1}`;
-      const cleanFallback = fallbackCode.replace(/[^a-z0-9]/gi, '');
-      const cleanShort = fallbackShort.replace(/[^a-z0-9]/gi, '');
-      const cleanExplicit = (info.code || '').toLowerCase().replace(/[^a-z0-9]/gi, '');
+    const searchMatchingColors = getMatchingColors(productColors, searchTerm);
+    const hasSearchColorMatch = searchTerm.trim().length > 0 && searchMatchingColors.length > 0 && searchMatchingColors.length < productColors.length;
+    const activeColorFilter = colorFilterTerm || (hasSearchColorMatch ? searchTerm : '');
 
-      return (
-        c.toLowerCase().includes(term) ||
-        info.name.toLowerCase().includes(term) ||
-        (info.code && info.code.toLowerCase().includes(term)) ||
-        fallbackCode.includes(term) ||
-        fallbackShort.includes(term) ||
-        (cleanTerm.length > 0 && (
-          (cleanExplicit && (cleanExplicit.includes(cleanTerm) || cleanTerm.includes(cleanExplicit))) ||
-          cleanFallback.includes(cleanTerm) ||
-          cleanTerm.includes(cleanFallback) ||
-          cleanShort === cleanTerm
-        ))
-      );
-    });
+    const displayedColors = activeColorFilter 
+      ? getMatchingColors(productColors, activeColorFilter)
+      : productColors;
     const unitLabel = p.unit || 'Units';
 
     return (
       <div className="flex flex-col gap-3 animate-in fade-in duration-200">
         {/* Compact Top Action Bar without redundant headings */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           {categoryHasColors && productColors.length > 3 ? (
-            <div className="relative">
-              <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
-              <input 
-                type="text"
-                placeholder="Filter color shade..."
-                value={colorFilterTerm}
-                onChange={(e) => setColorFilterTerm(e.target.value)}
-                className="glass-input py-1.5 !pl-8 pr-7 text-xs w-44 sm:w-48 rounded-lg font-normal"
-                onClick={(e) => e.stopPropagation()}
-              />
-              {colorFilterTerm && (
-                <button 
-                  type="button" 
-                  onClick={(e) => { e.stopPropagation(); setColorFilterTerm(''); }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary text-[10px] cursor-pointer"
-                >
-                  ✕
-                </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative">
+                <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+                <input 
+                  type="text"
+                  placeholder="Filter color shade..."
+                  value={colorFilterTerm || (hasSearchColorMatch ? searchTerm : '')}
+                  onChange={(e) => setColorFilterTerm(e.target.value)}
+                  className="glass-input py-1.5 !pl-8 pr-7 text-xs w-44 sm:w-48 rounded-lg font-normal"
+                  onClick={(e) => e.stopPropagation()}
+                />
+                {(colorFilterTerm || hasSearchColorMatch) && (
+                  <button 
+                    type="button" 
+                    onClick={(e) => { 
+                      e.stopPropagation(); 
+                      setColorFilterTerm(''); 
+                      if (hasSearchColorMatch) setSearchTerm('');
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary text-[10px] cursor-pointer"
+                    title="Clear filter"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+              {hasSearchColorMatch && !colorFilterTerm && (
+                <div className="flex items-center gap-1.5 text-[0.68rem] text-blue-400 font-medium">
+                  <span>Filtered: {displayedColors.length} of {productColors.length} colors</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSearchTerm('');
+                    }}
+                    className="underline text-text-muted hover:text-text-primary cursor-pointer ml-1"
+                  >
+                    Show all
+                  </button>
+                </div>
               )}
             </div>
           ) : (
@@ -899,7 +946,7 @@ export default function ProductsView({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setExpandedProductId(null);
+                handleToggleExpand(p);
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-bg-tertiary border border-glass-border text-xs font-medium text-text-muted hover:text-text-primary transition-colors cursor-pointer"
             >
@@ -1009,10 +1056,10 @@ export default function ProductsView({
                 <tfoot className="bg-bg-secondary/95 border-t-2 border-glass-border font-bold">
                   <tr>
                     <td className="py-2.5 px-3 font-semibold text-text-primary text-xs">
-                      Total:
+                      {displayedColors.length < productColors.length ? 'Total (Filtered):' : 'Total:'}
                     </td>
                     {productSizes.map((sz) => {
-                      const szTotal = Object.keys(colorMatrix).reduce(
+                      const szTotal = displayedColors.reduce(
                         (sum, c) => sum + (colorMatrix[c]?.[sz] ?? 0), 
                         0
                       );
@@ -1022,12 +1069,21 @@ export default function ProductsView({
                         </td>
                       );
                     })}
-                    <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
-                      {p.stock} {unitLabel}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
-                      ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
-                    </td>
+                    {(() => {
+                      const filteredGrandTotal = displayedColors.reduce((sum, col) => {
+                        return sum + productSizes.reduce((sSum, sz) => sSum + (colorMatrix[col]?.[sz] ?? 0), 0);
+                      }, 0);
+                      return (
+                        <>
+                          <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
+                            {filteredGrandTotal} {unitLabel}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
+                            ₹{(filteredGrandTotal * p.unitPrice).toLocaleString('en-IN')}
+                          </td>
+                        </>
+                      );
+                    })()}
                   </tr>
                 </tfoot>
               </table>
@@ -1560,14 +1616,20 @@ export default function ProductsView({
                         : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
 
                       const productColors = p.colors || [];
+                      const matchingSearchColors = getMatchingColors(productColors, searchTerm);
+                      const isColorFiltered = searchTerm.trim().length > 0 && matchingSearchColors.length > 0 && matchingSearchColors.length < productColors.length;
+                      const colorsToDisplay = isColorFiltered ? matchingSearchColors : productColors;
+
+                      const pKey = p.code || p.id;
                       const isExpanded = Boolean(
-                        expandedProductId && (expandedProductId === p.id || (p.code && expandedProductId === p.code))
+                        (expandedProductId && (expandedProductId === p.id || (p.code && expandedProductId === p.code))) ||
+                        (autoExpandedId === pKey && collapsedAutoId !== pKey)
                       );
 
                       return (
                         <React.Fragment key={p.id || p.code}>
                           <tr 
-                            onClick={() => setExpandedProductId(isExpanded ? null : (p.code || p.id))}
+                            onClick={() => handleToggleExpand(p)}
                             className={`cursor-pointer transition-colors border-b border-glass-border/40 select-none ${
                               isExpanded 
                                 ? 'bg-blue-500/10 dark:bg-blue-500/15' 
@@ -1581,7 +1643,7 @@ export default function ProductsView({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setExpandedProductId(isExpanded ? null : (p.code || p.id));
+                                    handleToggleExpand(p);
                                   }}
                                   className="p-1 rounded-md text-text-muted hover:text-blue-500 hover:bg-blue-500/10 transition-colors"
                                   title={isExpanded ? "Collapse Details" : "Expand Size & Pieces Details"}
@@ -1605,36 +1667,103 @@ export default function ProductsView({
                               </div>
                             </td>
 
-                            {/* Available Colors as CIRCLES ONLY */}
+                            {/* Available Colors */}
                             {categoryHasColors && (
                               <td className="py-3 px-3">
                                 {productColors.length > 0 ? (
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    {productColors.map((colorName, cIdx) => {
-                                      const colStyle = getColorStyle(colorName);
-                                      const colInfo = parseColorAndCode(colorName);
-                                      const shadeCode = colInfo.code || `SH-${String(cIdx + 1).padStart(2, '0')}`;
-                                      return (
-                                        <div 
-                                          key={colorName} 
-                                          className="group/tip relative flex items-center"
-                                        >
-                                          {/* Circle Swatch */}
-                                          <span 
-                                            style={{ backgroundColor: colStyle.backgroundColor }}
-                                            className={`w-5 h-5 rounded-full shadow-xs cursor-pointer transition-transform hover:scale-125 ${colStyle.className}`}
-                                          />
-                                          {/* Tooltip on Hover */}
-                                          <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover/tip:block px-2 py-0.5 text-[0.62rem] font-semibold text-white bg-slate-900 dark:bg-slate-800 rounded shadow-md whitespace-nowrap z-30 pointer-events-none border border-slate-700">
-                                            {colInfo.name} ({shadeCode})
-                                          </span>
-                                        </div>
-                                      );
-                                    })}
-                                    <span className="text-[0.65rem] text-text-muted font-medium ml-1">
-                                      ({productColors.length})
-                                    </span>
-                                  </div>
+                                  isColorFiltered ? (
+                                    /* Color filter is ACTIVE: Show ONLY matching color(s) */
+                                    colorsToDisplay.length === 1 ? (
+                                      (() => {
+                                        const singleColorName = colorsToDisplay[0];
+                                        const colStyle = getColorStyle(singleColorName);
+                                        const colInfo = parseColorAndCode(singleColorName);
+                                        const origIdx = productColors.indexOf(singleColorName);
+                                        const shadeCode = colInfo.code || `SH-${String((origIdx >= 0 ? origIdx : 0) + 1).padStart(2, '0')}`;
+                                        const colorMatrix = getColorSizeBreakdown(p);
+                                        const singleColorStock = productSizes.reduce(
+                                          (sum, sz) => sum + (colorMatrix[singleColorName]?.[sz] ?? 0),
+                                          0
+                                        );
+
+                                        return (
+                                          <div className="flex items-center gap-2 flex-wrap">
+                                            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-blue-500/10 border border-blue-500/25 shadow-xs">
+                                              <span 
+                                                style={{ backgroundColor: colStyle.backgroundColor }}
+                                                className={`w-4 h-4 rounded-full shadow-2xs shrink-0 ${colStyle.className}`}
+                                              />
+                                              <span className="font-semibold text-text-primary text-xs">
+                                                {colInfo.name}
+                                              </span>
+                                              <span className="font-mono text-[0.68rem] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400 font-bold border border-blue-500/30">
+                                                {shadeCode}
+                                              </span>
+                                              <span className="text-[0.68rem] font-semibold text-emerald-400 ml-0.5">
+                                                ({singleColorStock} {unitLabel})
+                                              </span>
+                                            </div>
+                                            <span className="text-[0.62rem] text-text-muted">
+                                              (1 of {productColors.length})
+                                            </span>
+                                          </div>
+                                        );
+                                      })()
+                                    ) : (
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        {colorsToDisplay.map((colorName) => {
+                                          const colStyle = getColorStyle(colorName);
+                                          const colInfo = parseColorAndCode(colorName);
+                                          const origIdx = productColors.indexOf(colorName);
+                                          const shadeCode = colInfo.code || `SH-${String((origIdx >= 0 ? origIdx : 0) + 1).padStart(2, '0')}`;
+                                          return (
+                                            <div 
+                                              key={colorName} 
+                                              className="group/tip relative flex items-center"
+                                            >
+                                              <span 
+                                                style={{ backgroundColor: colStyle.backgroundColor }}
+                                                className={`w-5 h-5 rounded-full shadow-xs cursor-pointer transition-transform hover:scale-125 ${colStyle.className}`}
+                                              />
+                                              <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover/tip:block px-2 py-0.5 text-[0.62rem] font-semibold text-white bg-slate-900 dark:bg-slate-800 rounded shadow-md whitespace-nowrap z-30 pointer-events-none border border-slate-700">
+                                                {colInfo.name} ({shadeCode})
+                                              </span>
+                                            </div>
+                                          );
+                                        })}
+                                        <span className="text-[0.65rem] text-blue-400 font-medium ml-1">
+                                          ({colorsToDisplay.length} of {productColors.length} matched)
+                                        </span>
+                                      </div>
+                                    )
+                                  ) : (
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      {productColors.map((colorName, cIdx) => {
+                                        const colStyle = getColorStyle(colorName);
+                                        const colInfo = parseColorAndCode(colorName);
+                                        const shadeCode = colInfo.code || `SH-${String(cIdx + 1).padStart(2, '0')}`;
+                                        return (
+                                          <div 
+                                            key={colorName} 
+                                            className="group/tip relative flex items-center"
+                                          >
+                                            {/* Circle Swatch */}
+                                            <span 
+                                              style={{ backgroundColor: colStyle.backgroundColor }}
+                                              className={`w-5 h-5 rounded-full shadow-xs cursor-pointer transition-transform hover:scale-125 ${colStyle.className}`}
+                                            />
+                                            {/* Tooltip on Hover */}
+                                            <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover/tip:block px-2 py-0.5 text-[0.62rem] font-semibold text-white bg-slate-900 dark:bg-slate-800 rounded shadow-md whitespace-nowrap z-30 pointer-events-none border border-slate-700">
+                                              {colInfo.name} ({shadeCode})
+                                            </span>
+                                          </div>
+                                        );
+                                      })}
+                                      <span className="text-[0.65rem] text-text-muted font-medium ml-1">
+                                        ({productColors.length})
+                                      </span>
+                                    </div>
+                                  )
                                 ) : (
                                   <div className="flex items-center gap-1.5 text-text-muted">
                                     <span className="w-4 h-4 rounded-full bg-slate-300 dark:bg-slate-700 border border-glass-border inline-block" />
@@ -1750,8 +1879,10 @@ export default function ProductsView({
                 </div>
               ) : (
                 filteredProducts.map((p) => {
+                  const pKey = p.code || p.id;
                   const isExpanded = Boolean(
-                    expandedProductId && (expandedProductId === p.id || (p.code && expandedProductId === p.code))
+                    (expandedProductId && (expandedProductId === p.id || (p.code && expandedProductId === p.code))) ||
+                    (autoExpandedId === pKey && collapsedAutoId !== pKey)
                   );
                   const isOut = p.stock === 0;
                   const isLow = p.stock > 0 && p.stock <= p.minStock;
@@ -1766,6 +1897,10 @@ export default function ProductsView({
                     ? p.sizes
                     : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
                   const productColors = p.colors || [];
+                  const matchingSearchColors = getMatchingColors(productColors, searchTerm);
+                  const isColorFiltered = searchTerm.trim().length > 0 && matchingSearchColors.length > 0 && matchingSearchColors.length < productColors.length;
+                  const colorsToDisplay = isColorFiltered ? matchingSearchColors : productColors;
+
                   const unitLabel = p.unit || 'Units';
                   const totalValuation = p.stock * p.unitPrice;
 
@@ -1773,7 +1908,7 @@ export default function ProductsView({
                     <div key={p.id || p.code} className="flex flex-col bg-glass-bg transition-colors">
                       {/* Mobile Card Header */}
                       <div 
-                        onClick={() => setExpandedProductId(isExpanded ? null : (p.code || p.id))}
+                        onClick={() => handleToggleExpand(p)}
                         className="p-3 sm:p-3.5 flex flex-col gap-2 cursor-pointer hover:bg-bg-tertiary/20 select-none"
                       >
                         {/* Top: Name, Code & Actions */}
@@ -1783,7 +1918,7 @@ export default function ProductsView({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                setExpandedProductId(isExpanded ? null : (p.code || p.id));
+                                handleToggleExpand(p);
                               }}
                               className="mt-0.5 p-1 rounded-md text-text-muted hover:text-blue-500 hover:bg-blue-500/10 transition-colors shrink-0"
                             >
@@ -1838,23 +1973,79 @@ export default function ProductsView({
                         {/* Colors Preview (if category has colors) */}
                         {categoryHasColors && productColors.length > 0 && (
                           <div className="flex items-center gap-1.5 flex-wrap pl-7">
-                            {productColors.slice(0, 12).map((colorName, cIdx) => {
-                              const colStyle = getColorStyle(colorName);
-                              const colInfo = parseColorAndCode(colorName);
-                              const shadeCode = colInfo.code || `SH-${String(cIdx + 1).padStart(2, '0')}`;
-                              return (
-                                <span 
-                                  key={colorName}
-                                  style={{ backgroundColor: colStyle.backgroundColor }}
-                                  className={`w-3.5 h-3.5 rounded-full shadow-xs inline-block shrink-0 ${colStyle.className}`}
-                                  title={`${colInfo.name} (${shadeCode})`}
-                                />
-                              );
-                            })}
-                            {productColors.length > 12 && (
-                              <span className="text-[0.65rem] text-text-muted font-mono">
-                                +{productColors.length - 12}
-                              </span>
+                            {isColorFiltered ? (
+                              colorsToDisplay.length === 1 ? (
+                                (() => {
+                                  const singleColorName = colorsToDisplay[0];
+                                  const colStyle = getColorStyle(singleColorName);
+                                  const colInfo = parseColorAndCode(singleColorName);
+                                  const origIdx = productColors.indexOf(singleColorName);
+                                  const shadeCode = colInfo.code || `SH-${String((origIdx >= 0 ? origIdx : 0) + 1).padStart(2, '0')}`;
+                                  const colorMatrix = getColorSizeBreakdown(p);
+                                  const singleColorStock = productSizes.reduce(
+                                    (sum, sz) => sum + (colorMatrix[singleColorName]?.[sz] ?? 0),
+                                    0
+                                  );
+                                  return (
+                                    <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-blue-500/10 border border-blue-500/25 text-xs shadow-xs">
+                                      <span 
+                                        style={{ backgroundColor: colStyle.backgroundColor }}
+                                        className={`w-3 h-3 rounded-full shadow-2xs shrink-0 ${colStyle.className}`}
+                                      />
+                                      <span className="font-semibold text-text-primary text-[0.72rem]">
+                                        {colInfo.name}
+                                      </span>
+                                      <span className="font-mono text-[0.62rem] px-1 py-0.2 rounded bg-blue-500/20 text-blue-400 font-bold border border-blue-500/30">
+                                        {shadeCode}
+                                      </span>
+                                      <span className="text-[0.65rem] font-semibold text-emerald-400">
+                                        ({singleColorStock} {unitLabel})
+                                      </span>
+                                    </div>
+                                  );
+                                })()
+                              ) : (
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {colorsToDisplay.map((colorName) => {
+                                    const colStyle = getColorStyle(colorName);
+                                    const colInfo = parseColorAndCode(colorName);
+                                    const origIdx = productColors.indexOf(colorName);
+                                    const shadeCode = colInfo.code || `SH-${String((origIdx >= 0 ? origIdx : 0) + 1).padStart(2, '0')}`;
+                                    return (
+                                      <span 
+                                        key={colorName}
+                                        style={{ backgroundColor: colStyle.backgroundColor }}
+                                        className={`w-3.5 h-3.5 rounded-full shadow-xs inline-block shrink-0 ${colStyle.className}`}
+                                        title={`${colInfo.name} (${shadeCode})`}
+                                      />
+                                    );
+                                  })}
+                                  <span className="text-[0.65rem] text-blue-400 font-medium">
+                                    ({colorsToDisplay.length} matched)
+                                  </span>
+                                </div>
+                              )
+                            ) : (
+                              <>
+                                {productColors.slice(0, 12).map((colorName, cIdx) => {
+                                  const colStyle = getColorStyle(colorName);
+                                  const colInfo = parseColorAndCode(colorName);
+                                  const shadeCode = colInfo.code || `SH-${String(cIdx + 1).padStart(2, '0')}`;
+                                  return (
+                                    <span 
+                                      key={colorName}
+                                      style={{ backgroundColor: colStyle.backgroundColor }}
+                                      className={`w-3.5 h-3.5 rounded-full shadow-xs inline-block shrink-0 ${colStyle.className}`}
+                                      title={`${colInfo.name} (${shadeCode})`}
+                                    />
+                                  );
+                                })}
+                                {productColors.length > 12 && (
+                                  <span className="text-[0.65rem] text-text-muted font-mono">
+                                    +{productColors.length - 12}
+                                  </span>
+                                )}
+                              </>
                             )}
                           </div>
                         )}
