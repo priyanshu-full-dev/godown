@@ -215,8 +215,34 @@ const COLOR_PALETTES: Record<string, { bg: string; border?: string }> = {
   clear: { bg: 'rgba(255,255,255,0.25)', border: 'border-dashed border-slate-400' }
 };
 
+// Helper to parse Color Name and Shade Code (e.g. "Bright Silver (101)" -> name: "Bright Silver", code: "101")
+export function parseColorAndCode(rawColor: string): { name: string; code: string; displayName: string } {
+  if (!rawColor) return { name: '', code: '', displayName: '' };
+  const str = rawColor.trim();
+
+  // Pattern 1: Name (Code) -> e.g. "Bright Silver (101)" or "Snow White (SH-205)"
+  const parenMatch = str.match(/^(.+?)\s*\(([^)]+)\)$/);
+  if (parenMatch) {
+    const name = parenMatch[1].trim();
+    const code = parenMatch[2].replace(/^code:\s*/i, '').trim();
+    return { name, code, displayName: `${name} (${code})` };
+  }
+
+  // Pattern 2: Name - Code or Name : Code -> e.g. "Bright Silver - 101" or "Snow White : SH-102"
+  const sepMatch = str.match(/^(.+?)\s*[-–—:]\s*(code:\s*)?([A-Za-z0-9#_./-]+)$/i);
+  if (sepMatch) {
+    const name = sepMatch[1].trim();
+    const code = sepMatch[3].trim();
+    return { name, code, displayName: `${name} (${code})` };
+  }
+
+  // Pattern 3: No code, just name
+  return { name: str, code: '', displayName: str };
+}
+
 function getColorStyle(colorName: string): { backgroundColor: string; className: string } {
-  const normalized = colorName.toLowerCase().trim();
+  const { name } = parseColorAndCode(colorName);
+  const normalized = (name || colorName).toLowerCase().trim();
   if (normalized.startsWith('#')) {
     return { backgroundColor: normalized, className: 'border border-black/20 dark:border-white/20' };
   }
@@ -227,6 +253,10 @@ function getColorStyle(colorName: string): { backgroundColor: string; className:
         className: val.border ? `border ${val.border}` : 'border border-black/10 dark:border-white/10' 
       };
     }
+  }
+  const hexMatch = colorName.match(/#(?:[0-9a-fA-F]{3,8})/);
+  if (hexMatch) {
+    return { backgroundColor: hexMatch[0], className: 'border border-black/20 dark:border-white/20' };
   }
   return { backgroundColor: '#60a5fa', className: 'border border-black/10' };
 }
@@ -361,6 +391,9 @@ export default function ProductsView({
   const [formCode, setFormCode] = useState('');
   const [formCategory, setFormCategory] = useState<string>('Boards');
   const [formColors, setFormColors] = useState('');
+  const [newColorName, setNewColorName] = useState('');
+  const [newColorCode, setNewColorCode] = useState('');
+  const [showManualColorEdit, setShowManualColorEdit] = useState(false);
   const [formSizes, setFormSizes] = useState('');
   const [formThickness, setFormThickness] = useState('');
   const [formStock, setFormStock] = useState<number>(0);
@@ -375,82 +408,6 @@ export default function ProductsView({
 
   // Expandable Row State
   const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
-
-  // Quick adjust exact Color × Size pieces live
-  const handleAdjustColorSizeStock = async (
-    product: Product,
-    colorName: string,
-    sizeName: string,
-    delta: number
-  ) => {
-    const currentMatrix = getColorSizeBreakdown(product);
-    const currentColorStocks = currentMatrix[colorName] || {};
-    const currentCount = currentColorStocks[sizeName] ?? 0;
-    const newCount = Math.max(0, currentCount + delta);
-
-    const updatedMatrix = {
-      ...currentMatrix,
-      [colorName]: {
-        ...currentColorStocks,
-        [sizeName]: newCount
-      }
-    };
-
-    // Recompute sizeStocks and total stock
-    const newSizeStocks: Record<string, number> = {};
-    let newTotalStock = 0;
-
-    const sizes = (product.sizes && product.sizes.length > 0)
-      ? product.sizes
-      : (product.size ? product.size.split(',').map(s => s.trim()).filter(Boolean) : ['Standard']);
-
-    sizes.forEach(sz => {
-      let szSum = 0;
-      Object.keys(updatedMatrix).forEach(col => {
-        szSum += updatedMatrix[col]?.[sz] ?? 0;
-      });
-      newSizeStocks[sz] = szSum;
-      newTotalStock += szSum;
-    });
-
-    await onUpdateProduct({
-      ...product,
-      sizes: sizes,
-      colors: product.colors && product.colors.length > 0 ? product.colors : Object.keys(updatedMatrix),
-      stock: newTotalStock,
-      sizeStocks: newSizeStocks,
-      colorSizeStocks: updatedMatrix
-    });
-  };
-
-  // Quick adjust stock for categories without colors
-  const handleAdjustSimpleStock = async (
-    product: Product,
-    sizeName?: string,
-    delta?: number
-  ) => {
-    if (!delta) return;
-    const currentStock = product.stock || 0;
-    const newStock = Math.max(0, currentStock + delta);
-
-    const sizes = (product.sizes && product.sizes.length > 0)
-      ? product.sizes
-      : (product.size ? product.size.split(',').map(s => s.trim()).filter(Boolean) : ['Standard']);
-
-    const updatedSizeStocks = { ...(product.sizeStocks || {}) };
-    if (sizeName) {
-      const curSizeVal = updatedSizeStocks[sizeName] !== undefined
-        ? updatedSizeStocks[sizeName]
-        : Math.round(currentStock / Math.max(1, sizes.length));
-      updatedSizeStocks[sizeName] = Math.max(0, curSizeVal + delta);
-    }
-
-    await onUpdateProduct({
-      ...product,
-      stock: newStock,
-      sizeStocks: updatedSizeStocks
-    });
-  };
 
   // Color filter within expanded drawer
   const [colorFilterTerm, setColorFilterTerm] = useState('');
@@ -648,13 +605,37 @@ export default function ProductsView({
         ? p.sizes 
         : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
 
+      const term = searchTerm.toLowerCase().trim();
+      const cleanTerm = term.replace(/[^a-z0-9]/gi, '');
+
       const matchesSearch = 
-        p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        p.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (p.colors && p.colors.some(c => c.toLowerCase().includes(searchTerm.toLowerCase()))) ||
-        pSizes.some(s => s.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (p.thickness && p.thickness.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (p.description && p.description.toLowerCase().includes(searchTerm.toLowerCase()));
+        !term ||
+        p.name.toLowerCase().includes(term) ||
+        p.code.toLowerCase().includes(term) ||
+        p.code.toLowerCase().replace(/[^a-z0-9]/gi, '').includes(cleanTerm) ||
+        Boolean(p.colors && p.colors.some((c, cIdx) => {
+          const info = parseColorAndCode(c);
+          const fallbackCode = `sh-${String(cIdx + 1).padStart(2, '0')}`;
+          const fallbackShort = `sh-${cIdx + 1}`;
+          const cleanFallback = fallbackCode.replace(/[^a-z0-9]/gi, '');
+          const cleanShort = fallbackShort.replace(/[^a-z0-9]/gi, '');
+          const cleanExplicit = (info.code || '').toLowerCase().replace(/[^a-z0-9]/gi, '');
+          const rawMatches = c.toLowerCase().includes(term) || info.name.toLowerCase().includes(term);
+          const codeMatches = (info.code && info.code.toLowerCase().includes(term)) ||
+            fallbackCode.includes(term) ||
+            fallbackShort.includes(term);
+          const cleanMatches = cleanTerm.length > 0 && (
+            (cleanExplicit && (cleanExplicit.includes(cleanTerm) || cleanTerm.includes(cleanExplicit))) ||
+            cleanFallback.includes(cleanTerm) ||
+            cleanTerm.includes(cleanFallback) ||
+            cleanShort === cleanTerm
+          );
+          return rawMatches || codeMatches || cleanMatches;
+        })) ||
+        pSizes.some(s => s.toLowerCase().includes(term) || s.toLowerCase().replace(/[^a-z0-9]/gi, '').includes(cleanTerm)) ||
+        (p.thickness && p.thickness.toLowerCase().includes(term)) ||
+        (p.description && p.description.toLowerCase().includes(term)) ||
+        (p.category && p.category.toLowerCase().includes(term));
 
       let matchesStock = true;
       if (stockFilter === 'in_stock') matchesStock = p.stock > p.minStock;
@@ -701,6 +682,9 @@ export default function ProductsView({
     setFormUnitPrice(initialUnit === 'Kg' ? 95 : 1850);
     setFormDescription('');
     setFormBranch('Delhi');
+    setNewColorName('');
+    setNewColorCode('');
+    setShowManualColorEdit(false);
     setIsModalOpen(true);
   };
 
@@ -722,6 +706,9 @@ export default function ProductsView({
     setFormUnitPrice(product.unitPrice);
     setFormDescription(product.description || '');
     setFormBranch(product.branch || 'Delhi');
+    setNewColorName('');
+    setNewColorCode('');
+    setShowManualColorEdit(false);
     setIsModalOpen(true);
   };
 
@@ -779,12 +766,35 @@ export default function ProductsView({
     setIsModalOpen(false);
   };
 
-  // Quick preset adder helpers for modal
-  const addColorPreset = (preset: string) => {
+  // Helpers for adding/removing color with color code
+  const parsedFormColorsList = useMemo(() => {
+    return formColors
+      ? formColors.split(',').map(c => c.trim()).filter(Boolean)
+      : [];
+  }, [formColors]);
+
+  const handleAddColorWithCode = () => {
+    const name = newColorName.trim();
+    const code = newColorCode.trim();
+    if (!name) return;
+
+    const formattedEntry = code ? `${name} (${code})` : name;
     const current = formColors.split(',').map(c => c.trim()).filter(Boolean);
-    if (!current.includes(preset)) {
-      setFormColors([...current, preset].join(', '));
+    
+    if (!current.includes(formattedEntry)) {
+      setFormColors([...current, formattedEntry].join(', '));
     }
+    setNewColorName('');
+    setNewColorCode('');
+  };
+
+  const handleRemoveColor = (colToRemove: string) => {
+    const current = formColors.split(',').map(c => c.trim()).filter(Boolean);
+    setFormColors(current.filter(c => c !== colToRemove).join(', '));
+  };
+
+  const addColorPreset = (preset: string) => {
+    setNewColorName(preset);
   };
 
   const addSizePreset = (preset: string) => {
@@ -807,9 +817,34 @@ export default function ProductsView({
       : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
     const productColors = p.colors || [];
     const colorMatrix = getColorSizeBreakdown(p);
-    const displayedColors = productColors.filter((c) =>
-      colorFilterTerm ? c.toLowerCase().includes(colorFilterTerm.toLowerCase().trim()) : true
-    );
+    const displayedColors = productColors.filter((c, idx) => {
+      if (!colorFilterTerm) return true;
+      const term = colorFilterTerm.toLowerCase().trim();
+      if (!term) return true;
+      const cleanTerm = term.replace(/[^a-z0-9]/gi, '');
+      const info = parseColorAndCode(c);
+      const origIdx = productColors.indexOf(c);
+      const safeIdx = origIdx >= 0 ? origIdx : idx;
+      const fallbackCode = `sh-${String(safeIdx + 1).padStart(2, '0')}`;
+      const fallbackShort = `sh-${safeIdx + 1}`;
+      const cleanFallback = fallbackCode.replace(/[^a-z0-9]/gi, '');
+      const cleanShort = fallbackShort.replace(/[^a-z0-9]/gi, '');
+      const cleanExplicit = (info.code || '').toLowerCase().replace(/[^a-z0-9]/gi, '');
+
+      return (
+        c.toLowerCase().includes(term) ||
+        info.name.toLowerCase().includes(term) ||
+        (info.code && info.code.toLowerCase().includes(term)) ||
+        fallbackCode.includes(term) ||
+        fallbackShort.includes(term) ||
+        (cleanTerm.length > 0 && (
+          (cleanExplicit && (cleanExplicit.includes(cleanTerm) || cleanTerm.includes(cleanExplicit))) ||
+          cleanFallback.includes(cleanTerm) ||
+          cleanTerm.includes(cleanFallback) ||
+          cleanShort === cleanTerm
+        ))
+      );
+    });
     const unitLabel = p.unit || 'Units';
 
     return (
@@ -881,7 +916,7 @@ export default function ProductsView({
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-bg-secondary/90 border-b border-glass-border/60 text-[0.65rem] font-semibold text-text-muted uppercase">
-                    <th className="py-2.5 px-3 min-w-[130px] sm:min-w-[160px]">Color / Shade</th>
+                    <th className="py-2.5 px-3 min-w-[150px] sm:min-w-[180px]">Color / Shade & Code</th>
                     {productSizes.map((sz) => (
                       <th key={sz} className="py-2.5 px-2 text-center min-w-[90px] font-mono font-bold text-blue-400">
                         {sz}
@@ -901,6 +936,9 @@ export default function ProductsView({
                   ) : (
                     displayedColors.map((colName) => {
                       const cStyle = getColorStyle(colName);
+                      const colorInfo = parseColorAndCode(colName);
+                      const origIdx = productColors.indexOf(colName);
+                      const colorCode = colorInfo.code || `SH-${String((origIdx >= 0 ? origIdx : 0) + 1).padStart(2, '0')}`;
                       const colStocks = colorMatrix[colName] || {};
                       const totalPiecesForColor = productSizes.reduce(
                         (sum, sz) => sum + (colStocks[sz] ?? 0), 
@@ -914,15 +952,20 @@ export default function ProductsView({
                           onClick={(e) => e.stopPropagation()}
                           className="hover:bg-bg-secondary/50 transition-colors"
                         >
-                          <td className="py-2 px-3">
-                            <div className="flex items-center gap-2">
+                          <td className="py-2.5 px-3">
+                            <div className="flex items-center gap-2.5">
                               <span 
                                 style={{ backgroundColor: cStyle.backgroundColor }}
-                                className={`w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full shadow-2xs shrink-0 ${cStyle.className}`}
+                                className={`w-4 h-4 rounded-full shadow-2xs shrink-0 ${cStyle.className}`}
                               />
-                              <span className="font-semibold text-text-primary text-xs truncate max-w-[110px]">
-                                {colName}
-                              </span>
+                              <div className="flex flex-col min-w-0">
+                                <span className="font-semibold text-text-primary text-xs leading-tight">
+                                  {colorInfo.name}
+                                </span>
+                                <span className="text-[0.68rem] font-mono font-bold text-blue-500 dark:text-blue-400 mt-0.5">
+                                  Code: {colorCode}
+                                </span>
+                              </div>
                             </div>
                           </td>
 
@@ -931,42 +974,15 @@ export default function ProductsView({
                             return (
                               <td 
                                 key={sz} 
-                                onClick={(e) => e.stopPropagation()}
-                                className="py-2 px-2 text-center"
+                                className="py-2.5 px-2 text-center"
                               >
-                                <div 
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="inline-flex items-center justify-center gap-1 px-1.5 py-0.5 rounded-md bg-bg-secondary border border-glass-border shadow-2xs"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      handleAdjustColorSizeStock(p, colName, sz, -1);
-                                    }}
-                                    disabled={qty <= 0}
-                                    className="w-4 h-4 rounded text-text-muted hover:text-rose-500 hover:bg-rose-500/20 disabled:opacity-20 flex items-center justify-center text-xs font-bold cursor-pointer transition-colors"
-                                    title={`Minus 1 pc of ${colName} (${sz})`}
-                                  >
-                                    -
-                                  </button>
-                                  <span className={`font-mono font-bold text-xs min-w-[20px] sm:min-w-[24px] text-center ${qty === 0 ? 'text-text-muted/40 font-normal' : 'text-text-primary'}`}>
-                                    {qty}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      handleAdjustColorSizeStock(p, colName, sz, 1);
-                                    }}
-                                    className="w-4 h-4 rounded text-text-muted hover:text-emerald-500 hover:bg-emerald-500/20 flex items-center justify-center text-xs font-bold cursor-pointer transition-colors"
-                                    title={`Add 1 pc of ${colName} (${sz})`}
-                                  >
-                                    +
-                                  </button>
-                                </div>
+                                <span className={`font-mono font-bold text-xs ${
+                                  qty === 0 
+                                    ? 'text-text-muted/40 font-normal' 
+                                    : 'text-text-primary'
+                                }`}>
+                                  {qty}
+                                </span>
                               </td>
                             );
                           })}
@@ -1042,26 +1058,9 @@ export default function ProductsView({
                           {sz}
                         </td>
                         <td className="py-2.5 px-3 text-center">
-                          <div className="inline-flex items-center gap-1.5 bg-bg-secondary border border-glass-border px-2 py-1 rounded-lg">
-                            <button
-                              type="button"
-                              onClick={() => handleAdjustSimpleStock(p, sz, -1)}
-                              disabled={szStock <= 0}
-                              className="w-5 h-5 rounded flex items-center justify-center text-text-muted hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer"
-                            >
-                              -
-                            </button>
-                            <span className="font-mono font-bold text-xs min-w-[32px] text-center text-text-primary">
-                              {szStock}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleAdjustSimpleStock(p, sz, +1)}
-                              className="w-5 h-5 rounded flex items-center justify-center text-blue-400 hover:text-white hover:bg-blue-600 cursor-pointer"
-                            >
-                              +
-                            </button>
-                          </div>
+                          <span className={`font-mono font-bold text-xs ${szStock === 0 ? 'text-text-muted/40 font-normal' : 'text-text-primary'}`}>
+                            {szStock} {unitLabel}
+                          </span>
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono font-semibold text-text-secondary text-xs">
                           ₹{szValue.toLocaleString('en-IN')}
@@ -1096,25 +1095,10 @@ export default function ProductsView({
               </span>
             </div>
             <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-4">
-              <div className="inline-flex items-center gap-2 bg-bg-secondary border border-glass-border px-3 py-1.5 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => handleAdjustSimpleStock(p, undefined, -1)}
-                  disabled={p.stock <= 0}
-                  className="w-6 h-6 rounded flex items-center justify-center text-text-muted hover:text-white hover:bg-white/10 disabled:opacity-30 cursor-pointer text-sm font-bold"
-                >
-                  -
-                </button>
+              <div className="flex items-center gap-2 bg-bg-secondary border border-glass-border px-3 py-1.5 rounded-xl">
                 <span className="font-mono font-bold text-sm min-w-[45px] text-center text-text-primary">
                   {p.stock} {unitLabel}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => handleAdjustSimpleStock(p, undefined, +1)}
-                  className="w-6 h-6 rounded flex items-center justify-center text-blue-400 hover:text-white hover:bg-blue-600 cursor-pointer text-sm font-bold"
-                >
-                  +
-                </button>
               </div>
               <div className="text-right">
                 <span className="text-[0.62rem] text-text-muted block">Valuation</span>
@@ -1621,13 +1605,15 @@ export default function ProductsView({
                               </div>
                             </td>
 
-                            {/* Available Colors as CIRCLES (if category tracks colors) */}
+                            {/* Available Colors as CIRCLES ONLY */}
                             {categoryHasColors && (
                               <td className="py-3 px-3">
                                 {productColors.length > 0 ? (
                                   <div className="flex items-center gap-1.5 flex-wrap">
-                                    {productColors.map((colorName) => {
+                                    {productColors.map((colorName, cIdx) => {
                                       const colStyle = getColorStyle(colorName);
+                                      const colInfo = parseColorAndCode(colorName);
+                                      const shadeCode = colInfo.code || `SH-${String(cIdx + 1).padStart(2, '0')}`;
                                       return (
                                         <div 
                                           key={colorName} 
@@ -1640,7 +1626,7 @@ export default function ProductsView({
                                           />
                                           {/* Tooltip on Hover */}
                                           <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover/tip:block px-2 py-0.5 text-[0.62rem] font-semibold text-white bg-slate-900 dark:bg-slate-800 rounded shadow-md whitespace-nowrap z-30 pointer-events-none border border-slate-700">
-                                            {colorName}
+                                            {colInfo.name} ({shadeCode})
                                           </span>
                                         </div>
                                       );
@@ -1852,14 +1838,16 @@ export default function ProductsView({
                         {/* Colors Preview (if category has colors) */}
                         {categoryHasColors && productColors.length > 0 && (
                           <div className="flex items-center gap-1.5 flex-wrap pl-7">
-                            {productColors.slice(0, 12).map((colorName) => {
+                            {productColors.slice(0, 12).map((colorName, cIdx) => {
                               const colStyle = getColorStyle(colorName);
+                              const colInfo = parseColorAndCode(colorName);
+                              const shadeCode = colInfo.code || `SH-${String(cIdx + 1).padStart(2, '0')}`;
                               return (
                                 <span 
                                   key={colorName}
                                   style={{ backgroundColor: colStyle.backgroundColor }}
                                   className={`w-3.5 h-3.5 rounded-full shadow-xs inline-block shrink-0 ${colStyle.className}`}
-                                  title={colorName}
+                                  title={`${colInfo.name} (${shadeCode})`}
                                 />
                               );
                             })}
@@ -2073,39 +2061,139 @@ export default function ProductsView({
                   </div>
                 )}
 
-                {/* Colors (Circle swatches - only if category has colors) */}
+                {/* Colors & Shade Codes Section */}
                 {formHasColors && (
-                  <div className="flex flex-col gap-1">
+                  <div className="flex flex-col gap-2 p-3 rounded-2xl bg-bg-tertiary/40 border border-glass-border/60">
                     <div className="flex items-center justify-between">
-                      <label className="text-text-muted font-medium text-[0.7rem]">
-                        Available Colors (render as Circles)
+                      <label className="text-text-muted font-medium text-[0.72rem] flex items-center gap-1.5">
+                        <Palette size={13} className="text-blue-400" />
+                        <span>Available Colors & Shade Codes</span>
                       </label>
-                      <span className="text-[0.62rem] text-text-muted">Tap preset to add</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowManualColorEdit(!showManualColorEdit)}
+                        className="text-[0.62rem] text-blue-400 hover:text-blue-300 transition-colors underline cursor-pointer"
+                      >
+                        {showManualColorEdit ? 'Switch to Builder' : 'Manual Text Edit'}
+                      </button>
                     </div>
-                    <input
-                      type="text"
-                      placeholder="e.g. Snow White, Matte Black, Teak Wood, Ivory"
-                      value={formColors}
-                      onChange={(e) => setFormColors(e.target.value)}
-                      className="glass-input py-2 rounded-xl"
-                    />
-                    {/* Quick Color Chips - Horizontally scrollable */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-                      {COMMON_COLOR_PRESETS.map((preset) => {
-                        const cStyle = getColorStyle(preset);
-                        return (
+
+                    {!showManualColorEdit ? (
+                      <>
+                        {/* Dual Input Row: Color Name + Color Code + Add Button */}
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            placeholder="Color Name (e.g. Bright Silver)"
+                            value={newColorName}
+                            onChange={(e) => setNewColorName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddColorWithCode();
+                              }
+                            }}
+                            className="glass-input py-2 px-3 text-xs rounded-xl flex-1 font-medium"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Code (e.g. 101)"
+                            value={newColorCode}
+                            onChange={(e) => setNewColorCode(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleAddColorWithCode();
+                              }
+                            }}
+                            className="glass-input font-mono font-bold py-2 px-3 text-xs rounded-xl w-28 sm:w-32"
+                          />
                           <button
-                            key={preset}
                             type="button"
-                            onClick={() => addColorPreset(preset)}
-                            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-bg-tertiary border border-glass-border hover:border-blue-500 text-[0.65rem] text-text-secondary cursor-pointer shrink-0 transition-colors whitespace-nowrap"
+                            onClick={handleAddColorWithCode}
+                            disabled={!newColorName.trim()}
+                            className="glass-button primary py-2 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed shadow-xs"
                           >
-                            <span style={{ backgroundColor: cStyle.backgroundColor }} className={`w-2.5 h-2.5 rounded-full ${cStyle.className}`} />
-                            <span>{preset}</span>
+                            <Plus size={14} />
+                            <span>Add</span>
                           </button>
-                        );
-                      })}
-                    </div>
+                        </div>
+
+                        {/* Quick Color Presets */}
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                          <span className="text-[0.62rem] text-text-muted shrink-0">Presets:</span>
+                          {COMMON_COLOR_PRESETS.map((preset) => {
+                            const cStyle = getColorStyle(preset);
+                            return (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => addColorPreset(preset)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-secondary border border-glass-border hover:border-blue-500 text-[0.65rem] text-text-secondary cursor-pointer shrink-0 transition-colors whitespace-nowrap"
+                                title="Click to fill color name"
+                              >
+                                <span style={{ backgroundColor: cStyle.backgroundColor }} className={`w-2 h-2 rounded-full ${cStyle.className}`} />
+                                <span>{preset}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {/* Added Colors Tags / Chips */}
+                        {parsedFormColorsList.length > 0 ? (
+                          <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-glass-border/30">
+                            {parsedFormColorsList.map((colStr, idx) => {
+                              const info = parseColorAndCode(colStr);
+                              const cStyle = getColorStyle(info.name);
+                              return (
+                                <div
+                                  key={idx}
+                                  className="inline-flex items-center gap-1.5 py-1 px-2.5 rounded-xl bg-bg-secondary border border-glass-border text-xs shadow-xs"
+                                >
+                                  <span
+                                    style={{ backgroundColor: cStyle.backgroundColor }}
+                                    className={`w-3.5 h-3.5 rounded-full shadow-2xs shrink-0 ${cStyle.className}`}
+                                  />
+                                  <span className="font-semibold text-text-primary text-[0.72rem]">
+                                    {info.name}
+                                  </span>
+                                  {info.code && (
+                                    <span className="font-mono text-[0.62rem] px-1.5 py-0.2 rounded bg-blue-500/15 text-blue-400 border border-blue-500/25 font-bold">
+                                      {info.code}
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveColor(colStr)}
+                                    className="text-text-muted hover:text-rose-400 p-0.5 rounded cursor-pointer transition-colors ml-0.5"
+                                    title="Remove this color"
+                                  >
+                                    <X size={12} />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="text-[0.65rem] text-text-muted italic py-0.5">
+                            Koi color added nahi hai. Upar color name aur shade code daal kar Add karein.
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="flex flex-col gap-1">
+                        <textarea
+                          rows={2}
+                          value={formColors}
+                          onChange={(e) => setFormColors(e.target.value)}
+                          placeholder="e.g. Bright Silver (101), Snow White (102), Jet Black (103)"
+                          className="glass-input font-mono text-xs py-2 rounded-xl"
+                        />
+                        <span className="text-[0.6rem] text-text-muted">
+                          Format: ColorName (Code), ColorName (Code)...
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
 
