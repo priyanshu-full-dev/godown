@@ -23,7 +23,7 @@ export default function AttendancePageContainer({ initialEmployeeId }: Attendanc
       try {
         const empRes = await fetch('/api/employees');
         const empData = await empRes.json();
-        if (!isCancelled && Array.isArray(empData.data) && empData.data.length > 0) {
+        if (!isCancelled && Array.isArray(empData.data)) {
           setEmployees(empData.data);
         }
       } catch (err) {

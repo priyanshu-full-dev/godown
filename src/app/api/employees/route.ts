@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { EmployeeModel, IEmployee } from '@/models/Employee';
-import { INITIAL_EMPLOYEES } from '@/lib/data';
 
 interface EmployeeResponse {
   id: string;
@@ -18,23 +17,7 @@ export async function GET() {
   try {
     await connectToDatabase();
 
-    let employees = await EmployeeModel.find({}).sort({ employeeCode: 1 }).lean<IEmployee[]>();
-
-    // Auto-seed with default employees if collection is completely empty
-    if (!employees || employees.length === 0) {
-      const seedData = INITIAL_EMPLOYEES.map((emp) => ({
-        name: emp.name,
-        employeeCode: emp.employeeCode,
-        role: emp.role,
-        phone: emp.phone,
-        branch: emp.branch || 'Delhi',
-        shift: emp.shift || 'Morning (8AM - 4PM)',
-        joiningDate: emp.joiningDate
-      }));
-
-      await EmployeeModel.insertMany(seedData);
-      employees = await EmployeeModel.find({}).sort({ employeeCode: 1 }).lean<IEmployee[]>();
-    }
+    const employees = await EmployeeModel.find({}).sort({ employeeCode: 1 }).lean<IEmployee[]>();
 
     // Format response to match frontend Employee interface with string `id`
     const formatted: EmployeeResponse[] = employees.map((doc) => ({
@@ -52,12 +35,11 @@ export async function GET() {
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Database error';
     console.error('Error fetching employees:', error);
-    // Return fallback to INITIAL_EMPLOYEES if DB is offline, ensuring zero crash
     return NextResponse.json(
       { 
         success: false, 
         error: message, 
-        data: INITIAL_EMPLOYEES 
+        data: [] 
       }, 
       { status: 500 }
     );

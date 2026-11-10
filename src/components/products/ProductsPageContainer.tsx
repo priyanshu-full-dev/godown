@@ -2,50 +2,15 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import ProductsView from '@/components/products/ProductsView';
-import { Product, CategoryItem, INITIAL_PRODUCTS } from '@/lib/data';
-
-const DEFAULT_CATEGORIES: CategoryItem[] = [
-  {
-    name: 'Boards',
-    defaultUnit: 'Sheets',
-    description: 'PVC Foam Boards, WPC Solid Sheets & Particle Boards',
-    color: 'blue',
-    hasColors: true,
-    hasSizes: true
-  },
-  {
-    name: 'Laminates',
-    defaultUnit: 'Sheets',
-    description: 'High-Gloss Acrylics, Decorative Woodgrain & Matte Sheets',
-    color: 'purple',
-    hasColors: true,
-    hasSizes: true
-  },
-  {
-    name: 'Hardware',
-    defaultUnit: 'Pcs',
-    description: 'Soft-Close Hinges, Drawer Channels, Screws & Fittings',
-    color: 'amber',
-    hasColors: false,
-    hasSizes: true
-  },
-  {
-    name: 'Adhesives',
-    defaultUnit: 'Buckets',
-    description: 'Marine Waterproof Glue, Contact Adhesives & Sealants',
-    color: 'emerald',
-    hasColors: false,
-    hasSizes: true
-  }
-];
+import { Product, CategoryItem } from '@/lib/data';
 
 interface ProductsPageContainerProps {
   categoryName?: string;
 }
 
 export default function ProductsPageContainer({ categoryName }: ProductsPageContainerProps) {
-  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
-  const [categories, setCategories] = useState<CategoryItem[]>(DEFAULT_CATEGORIES);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Load products & categories from MongoDB Atlas API on mount
@@ -61,14 +26,14 @@ export default function ProductsPageContainer({ categoryName }: ProductsPageCont
 
         if (prodRes.status === 'fulfilled') {
           const prodData = await prodRes.value.json();
-          if (!isCancelled && Array.isArray(prodData.data) && prodData.data.length > 0) {
+          if (!isCancelled && Array.isArray(prodData.data)) {
             setProducts(prodData.data);
           }
         }
 
         if (catRes.status === 'fulfilled') {
           const catData = await catRes.value.json();
-          if (!isCancelled && Array.isArray(catData.data) && catData.data.length > 0) {
+          if (!isCancelled && Array.isArray(catData.data)) {
             setCategories(catData.data);
           }
         }

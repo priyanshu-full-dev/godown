@@ -3,52 +3,11 @@ import { connectToDatabase } from '@/lib/mongodb';
 import { CategoryModel, ICategory } from '@/models/Category';
 import { ProductModel } from '@/models/Product';
 
-const DEFAULT_CATEGORIES = [
-  {
-    name: 'Boards',
-    defaultUnit: 'Sheets',
-    description: 'PVC Foam Boards, WPC Solid Sheets & Particle Boards',
-    color: 'blue',
-    hasColors: true,
-    hasSizes: true
-  },
-  {
-    name: 'Laminates',
-    defaultUnit: 'Sheets',
-    description: 'High-Gloss Acrylics, Decorative Woodgrain & Matte Sheets',
-    color: 'purple',
-    hasColors: true,
-    hasSizes: true
-  },
-  {
-    name: 'Hardware',
-    defaultUnit: 'Pcs',
-    description: 'Soft-Close Hinges, Drawer Channels, Screws & Fittings',
-    color: 'amber',
-    hasColors: false,
-    hasSizes: true
-  },
-  {
-    name: 'Adhesives',
-    defaultUnit: 'Buckets',
-    description: 'Marine Waterproof Glue, Contact Adhesives & Sealants',
-    color: 'emerald',
-    hasColors: false,
-    hasSizes: true
-  }
-];
-
 export async function GET() {
   try {
     await connectToDatabase();
 
     let categories = await CategoryModel.find({}).sort({ createdAt: 1 }).lean<ICategory[]>();
-
-    // Auto-seed default categories if empty
-    if (!categories || categories.length === 0) {
-      await CategoryModel.insertMany(DEFAULT_CATEGORIES);
-      categories = await CategoryModel.find({}).sort({ createdAt: 1 }).lean<ICategory[]>();
-    }
 
     // Also pick up any custom categories from existing products
     const productCategories = await ProductModel.distinct('category');
@@ -84,10 +43,9 @@ export async function GET() {
     return NextResponse.json({ success: true, data: formatted });
   } catch (error) {
     console.error('Error fetching categories from MongoDB:', error);
-    // Fallback to default categories
     return NextResponse.json({
       success: true,
-      data: DEFAULT_CATEGORIES.map((c, i) => ({ id: `cat-${i}`, ...c }))
+      data: []
     });
   }
 }

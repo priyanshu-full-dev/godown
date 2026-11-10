@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { ProductModel, IProduct } from '@/models/Product';
-import { INITIAL_PRODUCTS } from '@/lib/data';
 
 interface ProductResponse {
   id: string;
@@ -26,29 +25,7 @@ export async function GET() {
   try {
     await connectToDatabase();
 
-    let products = await ProductModel.find({}).sort({ category: 1, name: 1 }).lean<IProduct[]>();
-
-    // Auto-seed if collection is empty
-    if (!products || products.length === 0) {
-      const seedData = INITIAL_PRODUCTS.map((p) => ({
-        name: p.name,
-        code: p.code,
-        category: p.category,
-        thickness: p.thickness || '',
-        size: p.size || '',
-        sizes: p.sizes || (p.size ? [p.size] : []),
-        colors: p.colors || ['Standard'],
-        stock: p.stock,
-        unit: p.unit || 'Units',
-        minStock: p.minStock,
-        unitPrice: p.unitPrice,
-        description: p.description || '',
-        branch: p.branch || 'Delhi'
-      }));
-
-      await ProductModel.insertMany(seedData);
-      products = await ProductModel.find({}).sort({ category: 1, name: 1 }).lean<IProduct[]>();
-    }
+    const products = await ProductModel.find({}).sort({ category: 1, name: 1 }).lean<IProduct[]>();
 
     const formatted: ProductResponse[] = products.map((doc) => {
       const sizesArray = Array.isArray(doc.sizes) && doc.sizes.length > 0
@@ -80,7 +57,7 @@ export async function GET() {
     const message = error instanceof Error ? error.message : 'Database error';
     console.error('Error fetching products:', error);
     return NextResponse.json(
-      { success: false, error: message, data: INITIAL_PRODUCTS },
+      { success: false, error: message, data: [] },
       { status: 500 }
     );
   }
