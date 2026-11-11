@@ -8,7 +8,6 @@ import {
   Lock, 
   Eye, 
   EyeOff, 
-  User, 
   ArrowRight, 
   ShieldCheck, 
   AlertCircle, 
@@ -20,11 +19,8 @@ import {
 import { useAuth } from '@/context/AuthContext';
 
 function LoginContent() {
-  const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [role, setRole] = useState<'admin' | 'manager' | 'staff'>('admin');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -36,7 +32,7 @@ function LoginContent() {
     return 'dark';
   });
 
-  const { login, register, user } = useAuth();
+  const { login, user } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTarget = searchParams?.get('from') || '/products';
@@ -69,7 +65,6 @@ function LoginContent() {
   };
 
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    // Only accept numbers, maximum 10 digits
     const cleaned = e.target.value.replace(/\D/g, '').slice(0, 10);
     setPhone(cleaned);
     if (error) setError('');
@@ -93,44 +88,23 @@ function LoginContent() {
     setIsSubmitting(true);
 
     try {
-      if (isRegisterMode) {
-        if (!name.trim()) {
-          setError('Kripya apna naam enter karein.');
-          setIsSubmitting(false);
-          return;
-        }
-
-        const res = await register(name, phone, password, role);
-        if (!res.success) {
-          setError(res.error || 'Registration failed');
-          setIsSubmitting(false);
-          return;
-        }
-
-        setSuccessMsg('Account created successfully! Redirecting...');
-        setTimeout(() => {
-          router.push(redirectTarget);
-          router.refresh();
-        }, 600);
-      } else {
-        const res = await login(phone, password);
-        if (!res.success) {
-          setError(res.error || 'Login failed');
-          setIsSubmitting(false);
-          return;
-        }
-
-        setSuccessMsg(
-          res.isFirstTimeSetup 
-            ? 'First-time setup complete! Welcome to Godown.' 
-            : 'Login successful! Redirecting...'
-        );
-
-        setTimeout(() => {
-          router.push(redirectTarget);
-          router.refresh();
-        }, 500);
+      const res = await login(phone, password);
+      if (!res.success) {
+        setError(res.error || 'Login failed');
+        setIsSubmitting(false);
+        return;
       }
+
+      setSuccessMsg(
+        res.isFirstTimeSetup 
+          ? 'First-time setup complete! Welcome to Godown.' 
+          : 'Login successful! Redirecting...'
+      );
+
+      setTimeout(() => {
+        router.push(redirectTarget);
+        router.refresh();
+      }, 500);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Authentication failed';
       setError(message);
@@ -176,55 +150,19 @@ function LoginContent() {
       </div>
 
       {/* Main Authentication Card */}
-      <div className="w-full max-w-[420px] relative z-10 pt-12 sm:pt-0">
-        <div className="glass-panel p-6 sm:p-8 rounded-3xl border border-glass-border/70 shadow-2xl backdrop-blur-2xl flex flex-col gap-6">
+      <div className="w-full max-w-[400px] relative z-10 pt-10 sm:pt-0">
+        <div className="glass-panel p-6 sm:p-8 rounded-3xl border border-glass-border/70 shadow-2xl backdrop-blur-2xl flex flex-col gap-5">
           {/* Card Header */}
           <div className="flex flex-col items-center text-center gap-2">
             <div className="w-12 h-12 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-500 flex items-center justify-center shadow-xs mb-1">
               <ShieldCheck size={26} />
             </div>
             <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-text-primary">
-              {isRegisterMode ? 'Create Godown Account' : 'Warehouse Login'}
+              Warehouse Login
             </h2>
             <p className="text-xs text-text-muted max-w-[280px]">
-              {isRegisterMode 
-                ? 'Apna mobile number aur details daal kar account banayein' 
-                : 'Apne registered mobile number aur password se sign in karein'}
+              Apne mobile number aur password se account me login karein
             </p>
-          </div>
-
-          {/* Mode Switcher Tabs */}
-          <div className="grid grid-cols-2 p-1 rounded-xl bg-bg-tertiary border border-glass-border text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => {
-                setIsRegisterMode(false);
-                setError('');
-                setSuccessMsg('');
-              }}
-              className={`py-2 rounded-lg transition-all cursor-pointer ${
-                !isRegisterMode 
-                  ? 'bg-blue-600 text-white shadow-sm' 
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsRegisterMode(true);
-                setError('');
-                setSuccessMsg('');
-              }}
-              className={`py-2 rounded-lg transition-all cursor-pointer ${
-                isRegisterMode 
-                  ? 'bg-blue-600 text-white shadow-sm' 
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-            >
-              Register New
-            </button>
           </div>
 
           {/* Error & Success Feedback Alerts */}
@@ -244,27 +182,6 @@ function LoginContent() {
 
           {/* Form */}
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-            {/* Name Input (Register mode only) */}
-            {isRegisterMode && (
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-text-secondary flex items-center justify-between">
-                  <span>Full Name</span>
-                  <span className="text-[0.62rem] text-text-muted">Required</span>
-                </label>
-                <div className="relative">
-                  <User size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Ramesh Sharma"
-                    className="glass-input !pl-10 text-xs font-medium py-2.5 rounded-xl w-full"
-                  />
-                </div>
-              </div>
-            )}
-
             {/* Mobile Number Input */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
@@ -293,27 +210,9 @@ function LoginContent() {
                 />
               </div>
               <span className="text-[0.62rem] text-text-muted">
-                10-digit mobile number bina 0 ya +91 ke enter karein
+                10-digit mobile number enter karein
               </span>
             </div>
-
-            {/* Role Select (Register mode only) */}
-            {isRegisterMode && (
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-text-secondary">
-                  Access Role
-                </label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as 'admin' | 'manager' | 'staff')}
-                  className="glass-input text-xs font-medium py-2.5 rounded-xl w-full cursor-pointer"
-                >
-                  <option value="admin">Administrator (Full Access)</option>
-                  <option value="manager">Warehouse Manager (Stock & Staff)</option>
-                  <option value="staff">Loading / Warehouse Staff</option>
-                </select>
-              </div>
-            )}
 
             {/* Password Input */}
             <div className="flex flex-col gap-1.5">
@@ -352,26 +251,24 @@ function LoginContent() {
               {isSubmitting ? (
                 <>
                   <div className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                  <span>{isRegisterMode ? 'Creating Account...' : 'Authenticating...'}</span>
+                  <span>Authenticating...</span>
                 </>
               ) : (
                 <>
-                  <span>{isRegisterMode ? 'Register Account' : 'Sign In to Godown'}</span>
+                  <span>Sign In to Godown</span>
                   <ArrowRight size={15} />
                 </>
               )}
             </button>
           </form>
 
-          {/* First Time User Helper Callout */}
-          {!isRegisterMode && (
-            <div className="p-3 rounded-2xl bg-blue-500/5 border border-blue-500/15 flex items-start gap-2 text-[0.68rem] text-text-muted">
-              <Sparkles size={14} className="text-blue-400 shrink-0 mt-0.5" />
-              <span>
-                <strong>First-time setup?</strong> Agar koi user nahi hai, toh pehli baar koi bhi phone aur password daalne par automatic Admin account create ho jayega.
-              </span>
-            </div>
-          )}
+          {/* Helper Callout */}
+          <div className="p-3 rounded-2xl bg-blue-500/5 border border-blue-500/15 flex items-start gap-2 text-[0.68rem] text-text-muted">
+            <Sparkles size={14} className="text-blue-400 shrink-0 mt-0.5" />
+            <span>
+              <strong>Admin Access:</strong> Godown inventory me login karne ke liye apna registered mobile number aur password enter karein.
+            </span>
+          </div>
 
           {/* Card Footer */}
           <div className="text-center pt-2 border-t border-glass-border/40">

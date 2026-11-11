@@ -45,7 +45,7 @@ export default function AppLayout({
   const router = useRouter();
   const { user, logout } = useAuth();
 
-  const isAuthPage = pathname === '/login' || pathname === '/register';
+  const isAuthPage = pathname === '/login';
 
   const isProductsSubRoute = Boolean(pathname && pathname.startsWith('/products/') && pathname !== '/products');
   const isAttendanceSubRoute = Boolean(pathname && pathname.startsWith('/attendance/') && pathname !== '/attendance');

@@ -15,7 +15,6 @@ interface AuthContextType {
   user: AuthUser | null;
   isLoading: boolean;
   login: (phone: string, password: string) => Promise<{ success: boolean; error?: string; isFirstTimeSetup?: boolean }>;
-  register: (name: string, phone: string, password: string, role?: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -90,28 +89,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const register = async (name: string, phone: string, password: string, role = 'admin') => {
-    try {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone, password, role })
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        return { success: false, error: data.error || 'Registration failed' };
-      }
-
-      setUser(data.user);
-      localStorage.setItem('godown_user', JSON.stringify(data.user));
-      return { success: true };
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Network error during registration';
-      return { success: false, error: message };
-    }
-  };
-
   const logout = async () => {
     try {
       await fetch('/api/auth/logout', { method: 'POST' });
@@ -126,7 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, login, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, isLoading, login, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

@@ -43,3 +43,4 @@ export async function requireAuth(req: NextRequest | Request): Promise<{ user: T
   }
   return { user };
 }
+
