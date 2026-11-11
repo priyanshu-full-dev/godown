@@ -172,7 +172,7 @@ html[data-theme='light'] .glass-button:hover {
   display: none;
 }
 
-/* Print Invoice Styling */
+/* Print Invoice / Challan Styling */
 @media print {
   html, body {
     background: white !important;
@@ -184,16 +184,29 @@ html[data-theme='light'] .glass-button:hover {
   }
 
   aside, 
-  header {
+  header,
+  nav,
+  .print\:hidden {
     display: none !important;
   }
 
-  main, 
-  .min-h-screen, 
-  .flex, 
-  .grid {
-    height: auto !important;
-    min-height: 0 !important;
-    background: white !important;
+  body * {
+    visibility: hidden;
+  }
+
+  #printable-challan, #printable-challan * {
+    visibility: visible;
+  }
+
+  #printable-challan {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 }

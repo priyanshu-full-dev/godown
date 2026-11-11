@@ -1,0 +1,967 @@
+'use client';
+
+import React, { useState, useMemo } from 'react';
+import { 
+  FileText, 
+  Plus, 
+  Search, 
+  Printer, 
+  Trash2, 
+  Truck, 
+  CheckCircle2, 
+  AlertCircle, 
+  X,
+  Package,
+  Layers
+} from 'lucide-react';
+import { Product } from '@/lib/data';
+import ChallanPrintPreview, { ChallanPrintData } from './ChallanPrintPreview';
+
+export interface ChallanRecord extends ChallanPrintData {
+  id: string;
+  status: 'issued' | 'delivered' | 'cancelled';
+  branch: string;
+  createdAt?: string;
+}
+
+interface BillingViewProps {
+  initialChallans?: ChallanRecord[];
+  products: Product[];
+  nextChallanNo?: string;
+}
+
+interface ItemRow {
+  productId: string;
+  code: string;
+  size: string;
+  batch: string;
+  rate: number;
+  grade: string;
+  pc: number;
+  amount: number;
+}
+
+export default function BillingView({
+  initialChallans = [],
+  products = [],
+  nextChallanNo = '1'
+}: BillingViewProps) {
+  const [challans, setChallans] = useState<ChallanRecord[]>(initialChallans);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterType, setFilterType] = useState<'all' | 'challan' | 'bill'>('all');
+  
+  // Modal State
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [activePreviewChallan, setActivePreviewChallan] = useState<ChallanRecord | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Form Fields
+  const [formChallanNo, setFormChallanNo] = useState(nextChallanNo);
+  const [formDate, setFormDate] = useState(() => {
+    const d = new Date();
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = String(d.getFullYear()).slice(-2);
+    return `${day}.${month}.${year}`;
+  });
+  const [formType, setFormType] = useState<'challan' | 'bill'>('challan');
+  const [formPartyName, setFormPartyName] = useState('');
+  const [formDispatchPerson, setFormDispatchPerson] = useState('');
+  const [formSalesPerson, setFormSalesPerson] = useState('');
+  const [formMobileNo, setFormMobileNo] = useState('');
+  const [formVehicleNo, setFormVehicleNo] = useState('');
+  const [formFreight, setFormFreight] = useState('Paid by Party');
+  const [formDelivery, setFormDelivery] = useState('');
+  const [formNotes, setFormNotes] = useState('');
+  const [formDeductStock, setFormDeductStock] = useState(true);
+
+  // Line Items
+  const [items, setItems] = useState<ItemRow[]>([
+    { productId: '', code: '', size: '8x4', batch: '', rate: 0, grade: '', pc: 1, amount: 0 }
+  ]);
+
+  // Quick Open Modal
+  const handleOpenCreateModal = () => {
+    setFormChallanNo(nextChallanNo || String(challans.length + 1));
+    const d = new Date();
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = String(d.getFullYear()).slice(-2);
+    setFormDate(`${day}.${month}.${year}`);
+    setFormPartyName('');
+    setFormDispatchPerson('');
+    setFormSalesPerson('');
+    setFormMobileNo('');
+    setFormVehicleNo('');
+    setFormFreight('Paid by Party');
+    setFormDelivery('');
+    setFormNotes('');
+    setItems([
+      { productId: '', code: '', size: '8x4', batch: '', rate: 0, grade: '', pc: 1, amount: 0 }
+    ]);
+    setFormError('');
+    setIsCreateModalOpen(true);
+  };
+
+  // Add Item Row
+  const handleAddItemRow = () => {
+    setItems(prev => [
+      ...prev,
+      { productId: '', code: '', size: '8x4', batch: '', rate: 0, grade: '', pc: 1, amount: 0 }
+    ]);
+  };
+
+  // Remove Item Row
+  const handleRemoveItemRow = (index: number) => {
+    if (items.length <= 1) return;
+    setItems(prev => prev.filter((_, idx) => idx !== index));
+  };
+
+  // Update Item Field
+  const handleItemChange = (index: number, field: keyof ItemRow, value: string | number) => {
+    setItems(prev => {
+      const updated = [...prev];
+      const row = { ...updated[index], [field]: value };
+
+      if (field === 'rate' || field === 'pc') {
+        row.amount = (Number(row.rate) || 0) * (Number(row.pc) || 0);
+      }
+
+      updated[index] = row;
+      return updated;
+    });
+  };
+
+  // Handle Product Selection from Godown
+  const handleSelectProduct = (index: number, prodId: string) => {
+    const selected = products.find(p => p.id === prodId);
+    if (!selected) {
+      handleItemChange(index, 'productId', '');
+      return;
+    }
+
+    const availableSizes = (selected.sizes && selected.sizes.length > 0)
+      ? selected.sizes
+      : (selected.size ? selected.size.split(',').map(s => s.trim()) : ['8x4']);
+
+    setItems(prev => {
+      const updated = [...prev];
+      updated[index] = {
+        ...updated[index],
+        productId: selected.id,
+        code: selected.code || '',
+        grade: selected.name || selected.category || '',
+        size: availableSizes[0] || '8x4',
+        rate: selected.unitPrice || 0,
+        amount: (selected.unitPrice || 0) * (updated[index].pc || 1)
+      };
+      return updated;
+    });
+  };
+
+  // Aggregates for active form
+  const formTotalPieces = items.reduce((sum, it) => sum + (Number(it.pc) || 0), 0);
+  const formTotalAmount = items.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+
+  // Submit Challan
+  const handleSubmitChallan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+
+    if (!formPartyName.trim()) {
+      setFormError('Please enter Party Name.');
+      return;
+    }
+
+    const validItems = items.filter(it => it.code.trim() && it.pc > 0);
+    if (validItems.length === 0) {
+      setFormError('Please add at least one item with Code and Quantity (PC > 0).');
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      const payload = {
+        challanNo: formChallanNo.trim(),
+        date: formDate.trim(),
+        partyName: formPartyName.trim(),
+        dispatchPerson: formDispatchPerson.trim(),
+        salesPerson: formSalesPerson.trim(),
+        mobileNo: formMobileNo.replace(/\D/g, '').slice(-10),
+        vehicleNo: formVehicleNo.trim().toUpperCase(),
+        freight: formFreight.trim(),
+        delivery: formDelivery.trim(),
+        type: formType,
+        items: validItems,
+        totalPieces: formTotalPieces,
+        subtotal: formTotalAmount,
+        totalAmount: formTotalAmount,
+        notes: formNotes.trim(),
+        deductStock: formDeductStock
+      };
+
+      const res = await fetch('/api/challans', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+
+      const resData = await res.json();
+      if (!res.ok || !resData.success) {
+        setFormError(resData.error || 'Failed to save challan');
+        setIsSubmitting(false);
+        return;
+      }
+
+      const createdRecord: ChallanRecord = {
+        id: resData.data.id,
+        ...payload,
+        status: 'issued',
+        branch: 'Delhi',
+        createdAt: new Date().toISOString()
+      };
+
+      setChallans(prev => [createdRecord, ...prev]);
+      setIsCreateModalOpen(false);
+      // Auto open preview for instant printing!
+      setActivePreviewChallan(createdRecord);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Error saving challan';
+      setFormError(msg);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Delete Challan
+  const handleDeleteChallan = async (id: string) => {
+    try {
+      const res = await fetch(`/api/challans/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        setChallans(prev => prev.filter(c => c.id !== id));
+      }
+    } catch (err) {
+      console.error('Delete error:', err);
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  // Filtered Challans
+  const filteredChallans = useMemo(() => {
+    return challans.filter(c => {
+      const matchesSearch = 
+        !searchTerm ||
+        c.partyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        c.challanNo.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (c.delivery && c.delivery.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (c.vehicleNo && c.vehicleNo.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (c.mobileNo && c.mobileNo.includes(searchTerm));
+
+      const matchesType = filterType === 'all' || c.type === filterType;
+      return matchesSearch && matchesType;
+    });
+  }, [challans, searchTerm, filterType]);
+
+  // Overall Stats
+  const totalChallansCount = challans.length;
+  const totalPiecesSum = challans.reduce((sum, c) => sum + (c.totalPieces || 0), 0);
+  const totalValuationSum = challans.reduce((sum, c) => sum + (c.totalAmount || 0), 0);
+
+  return (
+    <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-12">
+      {/* Top Banner & Header */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-600 text-white flex items-center justify-center shadow-md">
+            <FileText size={24} />
+          </div>
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-text-primary">
+              Billing & Challan
+            </h1>
+            <p className="text-xs text-text-muted mt-0.5">
+              Issue warehouse delivery challans and tax bills with instant PDF printing
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleOpenCreateModal}
+          className="btn-primary py-2 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-lg hover:shadow-xl transition-all"
+        >
+          <Plus size={16} />
+          <span>+ Create New Challan</span>
+        </button>
+      </div>
+
+      {/* KPI Overview Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {/* Total Challans */}
+        <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+            <FileText size={20} />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span className="text-[0.68rem] text-text-muted font-medium truncate">Total Challans</span>
+            <span className="text-lg sm:text-xl font-bold text-text-primary leading-tight">
+              {totalChallansCount}
+            </span>
+          </div>
+        </div>
+
+        {/* Total Dispatched Pieces */}
+        <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+            <Package size={20} />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span className="text-[0.68rem] text-text-muted font-medium truncate">Pieces Dispatched</span>
+            <span className="text-lg sm:text-xl font-bold text-emerald-600 dark:text-emerald-400 leading-tight">
+              {totalPiecesSum.toLocaleString('en-IN')} PC
+            </span>
+          </div>
+        </div>
+
+        {/* Total Valuation */}
+        <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center shrink-0">
+            <Layers size={20} />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span className="text-[0.68rem] text-text-muted font-medium truncate">Total Invoiced</span>
+            <span className="text-lg sm:text-xl font-bold text-purple-600 dark:text-purple-400 leading-tight">
+              ₹{totalValuationSum.toLocaleString('en-IN')}
+            </span>
+          </div>
+        </div>
+
+        {/* Transports Active */}
+        <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+            <Truck size={20} />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span className="text-[0.68rem] text-text-muted font-medium truncate">Status</span>
+            <span className="text-xs sm:text-sm font-semibold text-text-primary leading-tight">
+              Ready for Print
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Search and Filters Bar */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search by Party Name, Challan No., Vehicle, Delivery town..."
+            className="glass-input !pl-10 text-xs font-medium py-2 rounded-xl w-full"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary text-xs cursor-pointer"
+            >
+              ✕
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-bg-secondary border border-glass-border text-xs font-medium self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setFilterType('all')}
+            className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+              filterType === 'all' ? 'bg-blue-600 text-white font-semibold' : 'text-text-muted hover:text-text-primary'
+            }`}
+          >
+            All ({challans.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterType('challan')}
+            className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+              filterType === 'challan' ? 'bg-blue-600 text-white font-semibold' : 'text-text-muted hover:text-text-primary'
+            }`}
+          >
+            Challans
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterType('bill')}
+            className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
+              filterType === 'bill' ? 'bg-blue-600 text-white font-semibold' : 'text-text-muted hover:text-text-primary'
+            }`}
+          >
+            Bills / Invoices
+          </button>
+        </div>
+      </div>
+
+      {/* Challans List Table */}
+      <div className="glass-panel rounded-2xl border border-glass-border overflow-hidden shadow-md">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-glass-border bg-bg-secondary/60 text-text-muted uppercase text-[0.68rem] tracking-wider font-semibold">
+                <th className="py-3 px-4">Challan No</th>
+                <th className="py-3 px-4">Date</th>
+                <th className="py-3 px-4">Party Name</th>
+                <th className="py-3 px-4">Vehicle & Freight</th>
+                <th className="py-3 px-4">Delivery</th>
+                <th className="py-3 px-4 text-center">Total Pieces</th>
+                <th className="py-3 px-4 text-right">Amount</th>
+                <th className="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-glass-border/40 font-medium">
+              {filteredChallans.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-text-muted">
+                    <div className="flex flex-col items-center gap-2 max-w-sm mx-auto">
+                      <FileText size={32} className="text-text-muted/50" />
+                      <span className="font-semibold text-text-primary text-sm">No Challans Found</span>
+                      <p className="text-xs text-text-muted">
+                        No delivery challans or bills have been recorded yet. Click &quot;+ Create New Challan&quot; to generate your first slip.
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                filteredChallans.map((c) => (
+                  <tr 
+                    key={c.id} 
+                    className="hover:bg-bg-secondary/40 transition-colors cursor-pointer group"
+                    onClick={() => setActivePreviewChallan(c)}
+                  >
+                    {/* Challan No & Type */}
+                    <td className="py-3.5 px-4">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-blue-500 text-sm">
+                          #{c.challanNo}
+                        </span>
+                        <span className={`text-[0.62rem] px-1.5 py-0.2 rounded font-semibold uppercase ${
+                          c.type === 'bill' 
+                            ? 'bg-purple-500/15 text-purple-400 border border-purple-500/20' 
+                            : 'bg-rose-500/15 text-rose-400 border border-rose-500/20'
+                        }`}>
+                          {c.type}
+                        </span>
+                      </div>
+                    </td>
+
+                    {/* Date */}
+                    <td className="py-3.5 px-4 font-mono text-text-muted whitespace-nowrap">
+                      {c.date}
+                    </td>
+
+                    {/* Party Name */}
+                    <td className="py-3.5 px-4">
+                      <div className="flex flex-col">
+                        <span className="font-semibold text-text-primary text-xs group-hover:text-blue-500 transition-colors">
+                          {c.partyName}
+                        </span>
+                        {c.mobileNo && (
+                          <span className="text-[0.65rem] text-text-muted font-mono">
+                            +91 {c.mobileNo}
+                          </span>
+                        )}
+                      </div>
+                    </td>
+
+                    {/* Vehicle & Freight */}
+                    <td className="py-3.5 px-4">
+                      <div className="flex flex-col">
+                        <span className="font-mono font-semibold text-text-secondary text-xs uppercase">
+                          {c.vehicleNo || '—'}
+                        </span>
+                        <span className="text-[0.65rem] text-text-muted truncate max-w-[140px]">
+                          {c.freight || 'Paid by Party'}
+                        </span>
+                      </div>
+                    </td>
+
+                    {/* Delivery Destination */}
+                    <td className="py-3.5 px-4 font-semibold text-text-primary">
+                      {c.delivery || '—'}
+                    </td>
+
+                    {/* Pieces Count */}
+                    <td className="py-3.5 px-4 text-center">
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 font-mono font-bold text-xs">
+                        {c.totalPieces} PC
+                      </span>
+                    </td>
+
+                    {/* Total Amount */}
+                    <td className="py-3.5 px-4 text-right font-mono font-bold text-text-primary">
+                      {c.totalAmount ? `₹${c.totalAmount.toLocaleString('en-IN')}` : '—'}
+                    </td>
+
+                    {/* Actions */}
+                    <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setActivePreviewChallan(c)}
+                          className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
+                          title="Print / Preview Challan PDF"
+                        >
+                          <Printer size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletingId(c.id)}
+                          className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors"
+                          title="Delete Challan"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* CREATE NEW CHALLAN MODAL */}
+      {isCreateModalOpen && (
+        <div 
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-in fade-in duration-200"
+          onClick={() => setIsCreateModalOpen(false)}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl bg-bg-secondary border border-glass-border rounded-3xl p-5 sm:p-7 shadow-2xl flex flex-col gap-5 max-h-[92vh] overflow-y-auto"
+          >
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-3 border-b border-glass-border">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+                  <FileText size={20} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base sm:text-lg text-text-primary">
+                    Create New Warehouse Slip
+                  </h3>
+                  <p className="text-[0.68rem] text-text-muted">
+                    Generate Challan or Tax Bill matching the warehouse slip format
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(false)}
+                className="p-1.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {formError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs flex items-center gap-2">
+                <AlertCircle size={16} className="shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
+
+            {/* Form Content */}
+            <form onSubmit={handleSubmitChallan} className="flex flex-col gap-5">
+              {/* Row 1: Challan No, Date, Type */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-text-secondary">Challan / Slip No. *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formChallanNo}
+                    onChange={(e) => setFormChallanNo(e.target.value)}
+                    placeholder="e.g. 46"
+                    className="glass-input text-xs font-mono font-bold py-2 rounded-xl text-red-500"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-text-secondary">Date *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formDate}
+                    onChange={(e) => setFormDate(e.target.value)}
+                    placeholder="DD.MM.YY"
+                    className="glass-input text-xs font-mono py-2 rounded-xl"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-text-secondary">Slip Type</label>
+                  <div className="grid grid-cols-2 p-0.5 rounded-xl bg-bg-tertiary border border-glass-border text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setFormType('challan')}
+                      className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        formType === 'challan' ? 'bg-rose-600 text-white shadow-xs' : 'text-text-muted'
+                      }`}
+                    >
+                      Challan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormType('bill')}
+                      className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        formType === 'bill' ? 'bg-purple-600 text-white shadow-xs' : 'text-text-muted'
+                      }`}
+                    >
+                      Tax Bill
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Row 2: Party Name, Mobile */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2 flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-text-secondary">Party Name (Customer / Dealer) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formPartyName}
+                    onChange={(e) => setFormPartyName(e.target.value)}
+                    placeholder="e.g. Aluminium glass ghar (Hazaribagh)"
+                    className="glass-input text-xs font-medium py-2 rounded-xl"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-text-secondary">Party Mobile No.</label>
+                  <input
+                    type="tel"
+                    value={formMobileNo}
+                    onChange={(e) => setFormMobileNo(e.target.value)}
+                    placeholder="e.g. 9155158534"
+                    className="glass-input text-xs font-mono py-2 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              {/* Row 3: D.P. (Dispatch Person), S.P. (Sales Person) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-text-secondary">D.P. (Dispatch Person)</label>
+                  <input
+                    type="text"
+                    value={formDispatchPerson}
+                    onChange={(e) => setFormDispatchPerson(e.target.value)}
+                    placeholder="e.g. Shruti Chakraborty"
+                    className="glass-input text-xs font-medium py-2 rounded-xl"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-text-secondary">S.P. (Sales Person)</label>
+                  <input
+                    type="text"
+                    value={formSalesPerson}
+                    onChange={(e) => setFormSalesPerson(e.target.value)}
+                    placeholder="e.g. Tehseen Sir / Pushpranjan Sir"
+                    className="glass-input text-xs font-medium py-2 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              {/* Row 4: Vehicle No., Freight, Delivery */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-text-secondary">Vehicle No.</label>
+                  <input
+                    type="text"
+                    value={formVehicleNo}
+                    onChange={(e) => setFormVehicleNo(e.target.value)}
+                    placeholder="e.g. JH01FR0211"
+                    className="glass-input text-xs font-mono uppercase py-2 rounded-xl"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-text-secondary">Freight</label>
+                  <input
+                    type="text"
+                    value={formFreight}
+                    onChange={(e) => setFormFreight(e.target.value)}
+                    placeholder="e.g. Paid by Party / Paid by depo 420"
+                    className="glass-input text-xs py-2 rounded-xl"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-xs font-semibold text-text-secondary">Delivery Destination</label>
+                  <input
+                    type="text"
+                    value={formDelivery}
+                    onChange={(e) => setFormDelivery(e.target.value)}
+                    placeholder="e.g. Hazaribagh / RNC / Vikash Chowk"
+                    className="glass-input text-xs font-semibold py-2 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              {/* Line Items Section (Matching the Challan Slip Table) */}
+              <div className="flex flex-col gap-2 pt-2 border-t border-glass-border">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-xs uppercase tracking-wider text-text-muted flex items-center gap-1.5">
+                    <Package size={14} className="text-blue-500" />
+                    Challan Line Items (Code, Size, Grade, PC)
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={handleAddItemRow}
+                    className="btn-secondary py-1 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus size={13} />
+                    <span>+ Add Row</span>
+                  </button>
+                </div>
+
+                <div className="border border-glass-border rounded-xl overflow-hidden shadow-xs">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="bg-bg-tertiary text-text-muted text-[0.65rem] uppercase font-semibold border-b border-glass-border">
+                        <th className="py-2 px-2 text-left w-[24%]">Product / Code *</th>
+                        <th className="py-2 px-2 text-left w-[15%]">Size *</th>
+                        <th className="py-2 px-2 text-left w-[14%]">Grade / Item</th>
+                        <th className="py-2 px-2 text-left w-[12%]">Batch</th>
+                        <th className="py-2 px-2 text-right w-[12%]">Rate (₹)</th>
+                        <th className="py-2 px-2 text-center w-[13%]">PC (Qty) *</th>
+                        <th className="py-2 px-1 text-center w-[10%]"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-glass-border/40">
+                      {items.map((it, idx) => (
+                        <tr key={idx} className="hover:bg-bg-secondary/30">
+                          {/* Code + Godown Product picker */}
+                          <td className="py-1.5 px-2">
+                            <div className="flex flex-col gap-1">
+                              {products.length > 0 && (
+                                <select
+                                  value={it.productId}
+                                  onChange={(e) => handleSelectProduct(idx, e.target.value)}
+                                  className="glass-input text-[0.68rem] py-1 px-1.5 rounded-lg cursor-pointer"
+                                >
+                                  <option value="">-- Pick from Inventory --</option>
+                                  {products.map(p => (
+                                    <option key={p.id} value={p.id}>
+                                      {p.code} - {p.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <input
+                                type="text"
+                                required
+                                value={it.code}
+                                onChange={(e) => handleItemChange(idx, 'code', e.target.value)}
+                                placeholder="e.g. MAPL-101"
+                                className="glass-input font-mono font-bold text-xs py-1 px-2 rounded-lg"
+                              />
+                            </div>
+                          </td>
+
+                          {/* Size */}
+                          <td className="py-1.5 px-2">
+                            <input
+                              type="text"
+                              required
+                              value={it.size}
+                              onChange={(e) => handleItemChange(idx, 'size', e.target.value)}
+                              placeholder="10x4"
+                              className="glass-input font-mono text-xs py-1 px-2 rounded-lg"
+                            />
+                          </td>
+
+                          {/* Grade */}
+                          <td className="py-1.5 px-2">
+                            <input
+                              type="text"
+                              value={it.grade}
+                              onChange={(e) => handleItemChange(idx, 'grade', e.target.value)}
+                              placeholder="classic / lava"
+                              className="glass-input text-xs py-1 px-2 rounded-lg"
+                            />
+                          </td>
+
+                          {/* Batch */}
+                          <td className="py-1.5 px-2">
+                            <input
+                              type="text"
+                              value={it.batch}
+                              onChange={(e) => handleItemChange(idx, 'batch', e.target.value)}
+                              placeholder="T-1142"
+                              className="glass-input font-mono text-xs py-1 px-2 rounded-lg"
+                            />
+                          </td>
+
+                          {/* Rate */}
+                          <td className="py-1.5 px-2">
+                            <input
+                              type="number"
+                              min={0}
+                              value={it.rate || ''}
+                              onChange={(e) => handleItemChange(idx, 'rate', Number(e.target.value))}
+                              placeholder="Rate"
+                              className="glass-input font-mono text-right text-xs py-1 px-2 rounded-lg"
+                            />
+                          </td>
+
+                          {/* PC (Pieces) */}
+                          <td className="py-1.5 px-2">
+                            <input
+                              type="number"
+                              min={1}
+                              required
+                              value={it.pc}
+                              onChange={(e) => handleItemChange(idx, 'pc', Math.max(1, Number(e.target.value)))}
+                              className="glass-input font-mono font-bold text-center text-sm py-1 px-2 rounded-lg text-emerald-500"
+                            />
+                          </td>
+
+                          {/* Delete row */}
+                          <td className="py-1.5 px-1 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItemRow(idx)}
+                              disabled={items.length <= 1}
+                              className="text-text-muted hover:text-rose-500 disabled:opacity-30 p-1 rounded cursor-pointer"
+                              title="Remove item"
+                            >
+                              <X size={15} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-bg-tertiary/80 font-bold border-t border-glass-border">
+                        <td colSpan={4} className="py-2.5 px-3">
+                          Total Rows: {items.length}
+                        </td>
+                        <td className="py-2.5 px-2 text-right font-mono">
+                          ₹{formTotalAmount.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-2.5 px-2 text-center font-mono font-extrabold text-sm text-emerald-500">
+                          {formTotalPieces} PC
+                        </td>
+                        <td></td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+
+              {/* Stock Deduct Option */}
+              <div className="flex items-center gap-2 p-3 rounded-xl bg-bg-tertiary border border-glass-border">
+                <input
+                  type="checkbox"
+                  id="deductStock"
+                  checked={formDeductStock}
+                  onChange={(e) => setFormDeductStock(e.target.checked)}
+                  className="w-4 h-4 rounded text-blue-600 cursor-pointer"
+                />
+                <label htmlFor="deductStock" className="text-xs text-text-primary cursor-pointer select-none">
+                  Automatically deduct pieces from warehouse stock inventory
+                </label>
+              </div>
+
+              {/* Submit Buttons */}
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-glass-border">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateModalOpen(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="btn-primary py-2 px-5 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-lg"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <div className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                      <span>Saving Challan...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 size={15} />
+                      <span>Save & Preview PDF</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE CONFIRMATION MODAL */}
+      {deletingId && (
+        <div 
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setDeletingId(null)}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-bg-secondary border border-glass-border rounded-2xl p-5 shadow-2xl flex flex-col gap-4 text-center"
+          >
+            <div className="w-12 h-12 rounded-full bg-rose-500/10 text-rose-500 flex items-center justify-center mx-auto">
+              <Trash2 size={22} />
+            </div>
+            <div>
+              <h3 className="font-bold text-sm text-text-primary">Delete Challan Record?</h3>
+              <p className="text-xs text-text-muted mt-1">
+                Are you sure you want to delete this challan? This action cannot be undone.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeletingId(null)}
+                className="py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteChallan(deletingId)}
+                className="py-2 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white cursor-pointer shadow-sm"
+              >
+                Yes, Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PRINT PREVIEW MODAL */}
+      {activePreviewChallan && (
+        <ChallanPrintPreview
+          challan={activePreviewChallan}
+          onClose={() => setActivePreviewChallan(null)}
+        />
+      )}
+    </div>
+  );
+}

@@ -12,7 +12,8 @@ import {
   Moon,
   UserCheck,
   ArrowLeft,
-  LogOut
+  LogOut,
+  FileText
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
@@ -30,8 +31,9 @@ interface AppLayoutProps {
 }
 
 export const NAV_ITEMS: NavigationItem[] = [
-  { id: 'attendance', label: 'Employee Attendance', icon: UserCheck, href: '/attendance' },
+  { id: 'billing', label: 'Billing & Challan', icon: FileText, href: '/billing' },
   { id: 'products', label: 'Products', icon: Package, href: '/products' },
+  { id: 'attendance', label: 'Employee Attendance', icon: UserCheck, href: '/attendance' },
 ];
 
 export default function AppLayout({ 
@@ -56,6 +58,7 @@ export default function AppLayout({
   // Determine active item from current route or props fallback
   const getActiveItemId = () => {
     if (pathname) {
+      if (pathname.startsWith('/billing')) return 'billing';
       if (pathname.startsWith('/products')) return 'products';
       if (pathname.startsWith('/attendance')) return 'attendance';
       const matched = NAV_ITEMS.find(item => item.href === pathname || (item.href !== '/' && pathname.startsWith(item.href)));
