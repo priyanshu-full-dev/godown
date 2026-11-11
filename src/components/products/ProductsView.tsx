@@ -1427,7 +1427,7 @@ export default function ProductsView({
                   + Add Category
                 </h4>
                 <p className="text-[0.6rem] sm:text-[0.68rem] text-text-muted mt-0.5 sm:mt-1 max-w-[150px] leading-tight sm:leading-relaxed">
-                  Godown me nayi category add karein
+                  Add a new warehouse category
                 </p>
               </div>
             </div>
@@ -2166,7 +2166,7 @@ export default function ProductsView({
                           </div>
                         ) : (
                           <div className="text-[0.65rem] text-text-muted italic py-0.5">
-                            Koi color added nahi hai. Upar color name aur shade code daal kar Add karein.
+                            No color shades added yet. Enter color name and shade code above, then click Add.
                           </div>
                         )}
                       </>
@@ -2348,7 +2348,7 @@ export default function ProductsView({
                 </div>
                 <div>
                   <h3 className="font-bold text-sm text-text-primary">Add New Category</h3>
-                  <p className="text-[0.68rem] text-text-muted">Godown me nayi product category add karein</p>
+                  <p className="text-[0.68rem] text-text-muted">Add a new product category to your warehouse</p>
                 </div>
               </div>
               <button

@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
 
     if (!rawPhone || !password) {
       return NextResponse.json(
-        { success: false, error: 'Mobile number aur password zaroori hain.' },
+        { success: false, error: 'Mobile number and password are required.' },
         { status: 400 }
       );
     }
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     const cleanPhone = normalizePhone(rawPhone);
     if (cleanPhone.length < 10) {
       return NextResponse.json(
-        { success: false, error: 'Kripya 10-digit valid mobile number enter karein.' },
+        { success: false, error: 'Please enter a valid 10-digit mobile number.' },
         { status: 400 }
       );
     }
@@ -77,14 +77,14 @@ export async function POST(req: NextRequest) {
 
     if (!user) {
       return NextResponse.json(
-        { success: false, error: 'Yeh mobile number registered nahi hai. Kripya number check karein ya sign up karein.' },
+        { success: false, error: 'Mobile number not found. Please verify your credentials.' },
         { status: 401 }
       );
     }
 
     if (!user.isActive) {
       return NextResponse.json(
-        { success: false, error: 'Aapka account disabled hai. Kripya admin se sampark karein.' },
+        { success: false, error: 'Your account has been deactivated. Please contact the administrator.' },
         { status: 403 }
       );
     }
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
     const isMatch = await verifyPassword(password, user.password);
     if (!isMatch) {
       return NextResponse.json(
-        { success: false, error: 'Galat password. Kripya dubara koshish karein.' },
+        { success: false, error: 'Incorrect password. Please try again.' },
         { status: 401 }
       );
     }

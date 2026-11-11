@@ -76,12 +76,12 @@ function LoginContent() {
     setSuccessMsg('');
 
     if (phone.length < 10) {
-      setError('Kripya 10-digit valid mobile number enter karein.');
+      setError('Please enter a valid 10-digit mobile number.');
       return;
     }
 
     if (!password || password.length < 4) {
-      setError('Password kam se kam 4 characters ka hona chahiye.');
+      setError('Password must be at least 4 characters long.');
       return;
     }
 
@@ -161,7 +161,7 @@ function LoginContent() {
               Warehouse Login
             </h2>
             <p className="text-xs text-text-muted max-w-[280px]">
-              Apne mobile number aur password se account me login karein
+              Sign in with your registered mobile number and password
             </p>
           </div>
 
@@ -210,7 +210,7 @@ function LoginContent() {
                 />
               </div>
               <span className="text-[0.62rem] text-text-muted">
-                10-digit mobile number enter karein
+                Enter 10-digit mobile number without 0 or +91
               </span>
             </div>
 
@@ -226,7 +226,7 @@ function LoginContent() {
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Apna password enter karein"
+                  placeholder="Enter your password"
                   className="glass-input !pr-10 text-xs font-medium py-2.5 rounded-xl w-full"
                 />
                 <button
@@ -266,7 +266,7 @@ function LoginContent() {
           <div className="p-3 rounded-2xl bg-blue-500/5 border border-blue-500/15 flex items-start gap-2 text-[0.68rem] text-text-muted">
             <Sparkles size={14} className="text-blue-400 shrink-0 mt-0.5" />
             <span>
-              <strong>Admin Access:</strong> Godown inventory me login karne ke liye apna registered mobile number aur password enter karein.
+              <strong>Secure Access:</strong> Use your registered mobile number and password to access warehouse management.
             </span>
           </div>
 
