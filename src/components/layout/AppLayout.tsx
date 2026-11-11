@@ -11,8 +11,10 @@ import {
   Sun,
   Moon,
   UserCheck,
-  ArrowLeft
+  ArrowLeft,
+  LogOut
 } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 
 export interface NavigationItem {
   id: string;
@@ -41,6 +43,9 @@ export default function AppLayout({
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const pathname = usePathname();
   const router = useRouter();
+  const { user, logout } = useAuth();
+
+  const isAuthPage = pathname === '/login' || pathname === '/register';
 
   const isProductsSubRoute = Boolean(pathname && pathname.startsWith('/products/') && pathname !== '/products');
   const isAttendanceSubRoute = Boolean(pathname && pathname.startsWith('/attendance/') && pathname !== '/attendance');
@@ -97,6 +102,22 @@ export default function AppLayout({
     day: 'numeric'
   });
 
+  const userInitials = (user?.name || 'AD')
+    .split(' ')
+    .map((n) => n[0])
+    .filter(Boolean)
+    .join('')
+    .substring(0, 2)
+    .toUpperCase();
+
+  if (isAuthPage) {
+    return (
+      <main className="min-h-screen bg-bg-primary text-text-primary">
+        {children}
+      </main>
+    );
+  }
+
   return (
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[260px_1fr] bg-bg-primary text-text-primary font-sans antialiased print:block print:w-full print:bg-white print:text-black">
       {/* Sidebar - Desktop */}
@@ -132,18 +153,28 @@ export default function AppLayout({
         </nav>
 
         {/* User Info Section */}
-        <div className="mt-auto py-4 border-t border-glass-border flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-bg-tertiary border border-glass-border flex items-center justify-center font-semibold text-text-primary text-xs uppercase font-mono">
-            <span>AD</span>
+        <div className="mt-auto py-4 border-t border-glass-border flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-500 flex items-center justify-center font-bold text-xs uppercase font-mono shrink-0 shadow-xs">
+              <span>{userInitials}</span>
+            </div>
+            <div className="flex flex-col min-w-0">
+              <span className="text-xs font-semibold text-text-primary truncate">
+                {user?.name || 'Warehouse Admin'}
+              </span>
+              <span className="text-[0.65rem] text-text-muted font-mono truncate">
+                {user?.phone ? `+91 ${user.phone}` : 'Administrator'}
+              </span>
+            </div>
           </div>
-          <div className="flex flex-col">
-            <span className="text-sm font-semibold text-text-primary">
-              Warehouse Admin
-            </span>
-            <span className="text-xs text-text-muted">
-              Inventory & Logistics
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={logout}
+            className="p-2 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors shrink-0"
+            title="Sign Out / Logout"
+          >
+            <LogOut size={16} />
+          </button>
         </div>
       </aside>
 
@@ -219,6 +250,22 @@ export default function AppLayout({
                 <Moon size={18} className="text-accent-purple" />
               )}
             </button>
+
+            {user && (
+              <div className="hidden sm:flex items-center gap-2 pl-2 border-l border-glass-border">
+                <span className="text-xs font-semibold text-text-secondary truncate max-w-[120px]" title={user.name}>
+                  {user.name}
+                </span>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="glass-button p-2 text-text-muted hover:text-rose-500 rounded-lg flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
+                  title="Sign Out"
+                >
+                  <LogOut size={16} />
+                </button>
+              </div>
+            )}
           </div>
         </header>
 
@@ -280,14 +327,27 @@ export default function AppLayout({
             })}
           </nav>
 
-          <div className="mt-auto py-4 border-t border-glass-border flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-bg-tertiary border border-glass-border flex items-center justify-center font-semibold text-text-primary text-xs uppercase font-mono">
-              <span>AD</span>
+          <div className="mt-auto py-4 border-t border-glass-border flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-500 flex items-center justify-center font-bold text-xs uppercase font-mono shrink-0 shadow-xs">
+                <span>{userInitials}</span>
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs font-semibold text-text-primary truncate">{user?.name || 'Warehouse Admin'}</span>
+                <span className="text-[0.65rem] text-text-muted font-mono truncate">{user?.phone ? `+91 ${user.phone}` : 'Administrator'}</span>
+              </div>
             </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-semibold text-text-primary">Warehouse Admin</span>
-              <span className="text-xs text-text-muted">Inventory & Logistics</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                logout();
+              }}
+              className="p-2 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors shrink-0"
+              title="Sign Out"
+            >
+              <LogOut size={16} />
+            </button>
           </div>
         </div>
       </div>
