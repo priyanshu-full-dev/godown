@@ -959,6 +959,7 @@ export default function BillingView({
       {activePreviewChallan && (
         <ChallanPrintPreview
           challan={activePreviewChallan}
+          allChallans={challans}
           onClose={() => setActivePreviewChallan(null)}
         />
       )}

@@ -80,3 +80,4 @@ const ChallanSchema: Schema = new Schema(
 
 export const ChallanModel: Model<IChallan> = 
   mongoose.models.Challan || mongoose.model<IChallan>('Challan', ChallanSchema);
+

@@ -173,6 +173,11 @@ html[data-theme='light'] .glass-button:hover {
 }
 
 /* Print Invoice / Challan Styling */
+@page {
+  size: A4 portrait;
+  margin: 6mm 8mm;
+}
+
 @media print {
   html, body {
     background: white !important;
