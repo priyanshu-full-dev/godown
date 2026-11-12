@@ -90,7 +90,7 @@ export const ChallanPrintDocument = forwardRef<
 
         <div className="text-center">
           <h1 className="text-lg sm:text-xl font-extrabold tracking-widest uppercase border-b-2 border-slate-900 inline-block px-3 pb-0.5 leading-none">
-            {challan.type === 'bill' ? 'TAX INVOICE' : 'CHALLAN'}
+            CHALLAN
           </h1>
         </div>
 
@@ -245,8 +245,8 @@ export default function ChallanPrintPreview({
   pinkTheme = true
 }: ChallanPrintPreviewProps) {
   const [isPink, setIsPink] = useState(pinkTheme);
-  // 'two-up-duplicate' = 2 copies on 1 A4, 'two-up-custom' = pick 2nd challan, 'single' = 1 compact half-A4 slip
-  const [printLayout, setPrintLayout] = useState<'two-up' | 'single'>('two-up');
+  // 'single' = 1 compact half-A4 slip (default), 'two-up' = 2 slips on 1 A4
+  const [printLayout, setPrintLayout] = useState<'single' | 'two-up'>('single');
   const [secondChallanId, setSecondChallanId] = useState<string>('duplicate');
 
   const secondChallan =
@@ -276,6 +276,18 @@ export default function ChallanPrintPreview({
           <div className="inline-flex rounded-xl bg-bg-tertiary border border-glass-border p-0.5 text-xs font-semibold">
             <button
               type="button"
+              onClick={() => setPrintLayout('single')}
+              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                printLayout === 'single'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Print 1 compact half-A4 slip"
+            >
+              1 Slip
+            </button>
+            <button
+              type="button"
               onClick={() => setPrintLayout('two-up')}
               className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer flex items-center gap-1 ${
                 printLayout === 'two-up'
@@ -286,18 +298,6 @@ export default function ChallanPrintPreview({
             >
               <Copy size={12} />
               <span>2 on 1 A4</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPrintLayout('single')}
-              className={`px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
-                printLayout === 'single'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-text-muted hover:text-text-primary'
-              }`}
-              title="Print 1 compact half-A4 slip"
-            >
-              1 Slip
             </button>
           </div>
 

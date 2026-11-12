@@ -48,7 +48,6 @@ export default function BillingView({
 }: BillingViewProps) {
   const [challans, setChallans] = useState<ChallanRecord[]>(initialChallans);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterType, setFilterType] = useState<'all' | 'challan' | 'bill'>('all');
   
   // Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -66,7 +65,6 @@ export default function BillingView({
     const year = String(d.getFullYear()).slice(-2);
     return `${day}.${month}.${year}`;
   });
-  const [formType, setFormType] = useState<'challan' | 'bill'>('challan');
   const [formPartyName, setFormPartyName] = useState('');
   const [formDispatchPerson, setFormDispatchPerson] = useState('');
   const [formSalesPerson, setFormSalesPerson] = useState('');
@@ -194,7 +192,7 @@ export default function BillingView({
         vehicleNo: formVehicleNo.trim().toUpperCase(),
         freight: formFreight.trim(),
         delivery: formDelivery.trim(),
-        type: formType,
+        type: 'challan' as const,
         items: validItems,
         totalPieces: formTotalPieces,
         subtotal: formTotalAmount,
@@ -253,18 +251,16 @@ export default function BillingView({
   // Filtered Challans
   const filteredChallans = useMemo(() => {
     return challans.filter(c => {
-      const matchesSearch = 
+      return (
         !searchTerm ||
         c.partyName.toLowerCase().includes(searchTerm.toLowerCase()) ||
         c.challanNo.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (c.delivery && c.delivery.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (c.vehicleNo && c.vehicleNo.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        (c.mobileNo && c.mobileNo.includes(searchTerm));
-
-      const matchesType = filterType === 'all' || c.type === filterType;
-      return matchesSearch && matchesType;
+        (c.mobileNo && c.mobileNo.includes(searchTerm))
+      );
     });
-  }, [challans, searchTerm, filterType]);
+  }, [challans, searchTerm]);
 
   // Overall Stats
   const totalChallansCount = challans.length;
@@ -281,10 +277,10 @@ export default function BillingView({
           </div>
           <div>
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-text-primary">
-              Billing & Challan
+              Delivery Challans
             </h1>
             <p className="text-xs text-text-muted mt-0.5">
-              Issue warehouse delivery challans and tax bills with instant PDF printing
+              Issue warehouse delivery challans with instant PDF printing
             </p>
           </div>
         </div>
@@ -376,34 +372,8 @@ export default function BillingView({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-bg-secondary border border-glass-border text-xs font-medium self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => setFilterType('all')}
-            className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
-              filterType === 'all' ? 'bg-blue-600 text-white font-semibold' : 'text-text-muted hover:text-text-primary'
-            }`}
-          >
-            All ({challans.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterType('challan')}
-            className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
-              filterType === 'challan' ? 'bg-blue-600 text-white font-semibold' : 'text-text-muted hover:text-text-primary'
-            }`}
-          >
-            Challans
-          </button>
-          <button
-            type="button"
-            onClick={() => setFilterType('bill')}
-            className={`px-3 py-1 rounded-lg transition-colors cursor-pointer ${
-              filterType === 'bill' ? 'bg-blue-600 text-white font-semibold' : 'text-text-muted hover:text-text-primary'
-            }`}
-          >
-            Bills / Invoices
-          </button>
+        <div className="text-xs font-semibold text-text-muted self-start sm:self-auto px-3 py-1.5 rounded-xl bg-bg-secondary border border-glass-border">
+          Total Challans: <span className="text-text-primary">{filteredChallans.length}</span>
         </div>
       </div>
 
@@ -443,20 +413,11 @@ export default function BillingView({
                     className="hover:bg-bg-secondary/40 transition-colors cursor-pointer group"
                     onClick={() => setActivePreviewChallan(c)}
                   >
-                    {/* Challan No & Type */}
+                    {/* Challan No */}
                     <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-blue-500 text-sm">
-                          #{c.challanNo}
-                        </span>
-                        <span className={`text-[0.62rem] px-1.5 py-0.2 rounded font-semibold uppercase ${
-                          c.type === 'bill' 
-                            ? 'bg-purple-500/15 text-purple-400 border border-purple-500/20' 
-                            : 'bg-rose-500/15 text-rose-400 border border-rose-500/20'
-                        }`}>
-                          {c.type}
-                        </span>
-                      </div>
+                      <span className="font-mono font-bold text-blue-500 text-sm">
+                        #{c.challanNo}
+                      </span>
                     </td>
 
                     {/* Date */}
@@ -554,10 +515,10 @@ export default function BillingView({
                 </div>
                 <div>
                   <h3 className="font-bold text-base sm:text-lg text-text-primary">
-                    Create New Warehouse Slip
+                    Create New Challan
                   </h3>
                   <p className="text-[0.68rem] text-text-muted">
-                    Generate Challan or Tax Bill matching the warehouse slip format
+                    Generate warehouse delivery challan slip
                   </p>
                 </div>
               </div>
@@ -580,10 +541,10 @@ export default function BillingView({
 
             {/* Form Content */}
             <form onSubmit={handleSubmitChallan} className="flex flex-col gap-5">
-              {/* Row 1: Challan No, Date, Type */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {/* Row 1: Challan No, Date */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Challan / Slip No. *</label>
+                  <label className="text-xs font-semibold text-text-secondary">Challan No. *</label>
                   <input
                     type="text"
                     required
@@ -604,30 +565,6 @@ export default function BillingView({
                     placeholder="DD.MM.YY"
                     className="glass-input text-xs font-mono py-2 rounded-xl"
                   />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Slip Type</label>
-                  <div className="grid grid-cols-2 p-0.5 rounded-xl bg-bg-tertiary border border-glass-border text-xs font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => setFormType('challan')}
-                      className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
-                        formType === 'challan' ? 'bg-rose-600 text-white shadow-xs' : 'text-text-muted'
-                      }`}
-                    >
-                      Challan
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFormType('bill')}
-                      className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
-                        formType === 'bill' ? 'bg-purple-600 text-white shadow-xs' : 'text-text-muted'
-                      }`}
-                    >
-                      Tax Bill
-                    </button>
-                  </div>
                 </div>
               </div>
 
