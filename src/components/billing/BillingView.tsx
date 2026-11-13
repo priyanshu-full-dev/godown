@@ -11,12 +11,16 @@ import {
   Truck, 
   CheckCircle2, 
   AlertCircle, 
-  X,
-  Package,
-  Layers,
-  Users,
-  ExternalLink,
-  RotateCcw
+  X, 
+  Package, 
+  Layers, 
+  Users, 
+  ExternalLink, 
+  RotateCcw,
+  ArrowRight,
+  ArrowLeft,
+  Minus,
+  Boxes
 } from 'lucide-react';
 import { Product } from '@/lib/data';
 import { PartyRecord } from '../parties/PartiesView';
@@ -69,10 +73,20 @@ export default function BillingView({
   
   // Modal State
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [modalStep, setModalStep] = useState<1 | 2>(1); // 1 = Select Products, 2 = Challan Details
   const [activePreviewChallan, setActivePreviewChallan] = useState<ChallanRecord | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Quick Product Entry (Step 1)
+  const [quickProductId, setQuickProductId] = useState('');
+  const [quickCode, setQuickCode] = useState('');
+  const [quickSize, setQuickSize] = useState('8x4');
+  const [quickGrade, setQuickGrade] = useState('classic');
+  const [quickBatch, setQuickBatch] = useState('');
+  const [quickRate, setQuickRate] = useState<number | ''>('');
+  const [quickPc, setQuickPc] = useState<number>(1);
 
   // Form Fields
   const [formChallanNo, setFormChallanNo] = useState(nextChallanNo);
@@ -160,6 +174,7 @@ export default function BillingView({
 
   // Quick Open Modal
   const handleOpenCreateModal = () => {
+    setModalStep(1); // ALWAYS FIRST SELECT PRODUCTS!
     setSelectedPartyId('');
     setFormChallanNo(nextChallanNo || String(challans.length + 1));
     const d = new Date();
@@ -175,67 +190,86 @@ export default function BillingView({
     setFormFreight('Paid by Party');
     setFormDelivery('');
     setFormNotes('');
-    setItems([
-      { productId: '', code: '', size: '8x4', batch: '', rate: 0, grade: '', pc: 1, amount: 0 }
-    ]);
+    setItems([]);
+    setQuickProductId('');
+    setQuickCode('');
+    setQuickSize('8x4');
+    setQuickGrade('classic');
+    setQuickBatch('');
+    setQuickRate('');
+    setQuickPc(1);
     setFormError('');
     setIsCreateModalOpen(true);
   };
 
-  // Add Item Row
-  const handleAddItemRow = () => {
-    setItems(prev => [
-      ...prev,
-      { productId: '', code: '', size: '8x4', batch: '', rate: 0, grade: '', pc: 1, amount: 0 }
-    ]);
+  // Quick Add Product to Challan in Step 1
+  const handleAddQuickProduct = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!quickCode.trim()) {
+      setFormError('Please enter product / shade code (e.g. MAPL-101).');
+      return;
+    }
+    setFormError('');
+
+    const rateNum = typeof quickRate === 'number' ? quickRate : 0;
+    const pcNum = Math.max(1, Number(quickPc) || 1);
+
+    const newItem: ItemRow = {
+      productId: quickProductId,
+      code: quickCode.trim(),
+      size: quickSize.trim() || '8x4',
+      grade: quickGrade.trim(),
+      batch: quickBatch.trim(),
+      rate: rateNum,
+      pc: pcNum,
+      amount: rateNum * pcNum
+    };
+
+    setItems(prev => [...prev, newItem]);
+
+    // Reset code & quantity for immediate next entry
+    setQuickProductId('');
+    setQuickCode('');
+    setQuickPc(1);
+  };
+
+  // Quick Select from Warehouse Catalog in Step 1
+  const handleQuickSelectCatalogProduct = (prodId: string) => {
+    setQuickProductId(prodId);
+    if (!prodId) return;
+
+    const selected = products.find(p => p.id === prodId);
+    if (selected) {
+      setQuickCode(selected.code || selected.name);
+      setQuickGrade(selected.category || selected.name);
+      if (selected.sizes && selected.sizes.length > 0) {
+        setQuickSize(selected.sizes[0]);
+      } else if (selected.size) {
+        setQuickSize(selected.size.split(',')[0].trim());
+      }
+      if (selected.unitPrice) {
+        setQuickRate(selected.unitPrice);
+      }
+    }
+  };
+
+  // Update Item Quantity in List (+1 / -1)
+  const handleUpdateItemQuantity = (index: number, delta: number) => {
+    setItems(prev => {
+      const updated = [...prev];
+      const newPc = Math.max(1, (updated[index].pc || 1) + delta);
+      updated[index] = {
+        ...updated[index],
+        pc: newPc,
+        amount: (updated[index].rate || 0) * newPc
+      };
+      return updated;
+    });
   };
 
   // Remove Item Row
   const handleRemoveItemRow = (index: number) => {
-    if (items.length <= 1) return;
     setItems(prev => prev.filter((_, idx) => idx !== index));
-  };
-
-  // Update Item Field
-  const handleItemChange = (index: number, field: keyof ItemRow, value: string | number) => {
-    setItems(prev => {
-      const updated = [...prev];
-      const row = { ...updated[index], [field]: value };
-
-      if (field === 'rate' || field === 'pc') {
-        row.amount = (Number(row.rate) || 0) * (Number(row.pc) || 0);
-      }
-
-      updated[index] = row;
-      return updated;
-    });
-  };
-
-  // Handle Product Selection from Godown
-  const handleSelectProduct = (index: number, prodId: string) => {
-    const selected = products.find(p => p.id === prodId);
-    if (!selected) {
-      handleItemChange(index, 'productId', '');
-      return;
-    }
-
-    const availableSizes = (selected.sizes && selected.sizes.length > 0)
-      ? selected.sizes
-      : (selected.size ? selected.size.split(',').map(s => s.trim()) : ['8x4']);
-
-    setItems(prev => {
-      const updated = [...prev];
-      updated[index] = {
-        ...updated[index],
-        productId: selected.id,
-        code: selected.code || '',
-        grade: selected.name || selected.category || '',
-        size: availableSizes[0] || '8x4',
-        rate: selected.unitPrice || 0,
-        amount: (selected.unitPrice || 0) * (updated[index].pc || 1)
-      };
-      return updated;
-    });
   };
 
   // Aggregates for active form
@@ -621,7 +655,7 @@ export default function BillingView({
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-3 border-b border-glass-border">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center">
                   <FileText size={20} />
                 </div>
                 <div>
@@ -629,7 +663,9 @@ export default function BillingView({
                     Create New Challan
                   </h3>
                   <p className="text-[0.68rem] text-text-muted">
-                    Generate warehouse delivery challan slip
+                    {modalStep === 1 
+                      ? 'Step 1 of 2: Select and add products to dispatch' 
+                      : 'Step 2 of 2: Fill party & challan delivery details'}
                   </p>
                 </div>
               </div>
@@ -643,6 +679,60 @@ export default function BillingView({
               </button>
             </div>
 
+            {/* Step Navigation Tabs */}
+            <div className="grid grid-cols-2 gap-2 p-1.5 bg-bg-tertiary rounded-2xl border border-glass-border">
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError('');
+                  setModalStep(1);
+                }}
+                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  modalStep === 1
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-text-muted hover:text-text-primary hover:bg-white/5'
+                }`}
+              >
+                <div className={`w-5 h-5 rounded-full text-[0.65rem] flex items-center justify-center font-black ${
+                  modalStep === 1 ? 'bg-white text-blue-600' : 'bg-glass-border text-text-muted'
+                }`}>
+                  1
+                </div>
+                <span>1. Select Products</span>
+                {items.length > 0 && (
+                  <span className={`px-2 py-0.5 rounded-full text-[0.65rem] font-mono font-bold ${
+                    modalStep === 1 ? 'bg-white/20 text-white' : 'bg-emerald-500/20 text-emerald-500'
+                  }`}>
+                    {items.length} items • {formTotalPieces} PC
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (items.length === 0) {
+                    setFormError('Please add at least one product before proceeding to Challan details.');
+                    return;
+                  }
+                  setFormError('');
+                  setModalStep(2);
+                }}
+                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  modalStep === 2
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-text-muted hover:text-text-primary hover:bg-white/5'
+                }`}
+              >
+                <div className={`w-5 h-5 rounded-full text-[0.65rem] flex items-center justify-center font-black ${
+                  modalStep === 2 ? 'bg-white text-blue-600' : 'bg-glass-border text-text-muted'
+                }`}>
+                  2
+                </div>
+                <span>2. Challan & Party Details</span>
+              </button>
+            </div>
+
             {formError && (
               <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs flex items-center gap-2">
                 <AlertCircle size={16} className="shrink-0" />
@@ -650,405 +740,637 @@ export default function BillingView({
               </div>
             )}
 
-            {/* Form Content */}
-            <form onSubmit={handleSubmitChallan} className="flex flex-col gap-5">
-              {/* Row 1: Challan No, Date */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Challan No. *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formChallanNo}
-                    onChange={(e) => setFormChallanNo(e.target.value)}
-                    placeholder="e.g. 46"
-                    className="glass-input text-xs font-mono font-bold py-2 rounded-xl text-red-500"
-                  />
+            {/* STEP 1: SELECT PRODUCTS FIRST */}
+            {modalStep === 1 && (
+              <div className="flex flex-col gap-5">
+                {/* Quick Add Product Card */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-bg-tertiary border border-glass-border flex flex-col gap-4">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-500 flex items-center justify-center">
+                        <Package size={16} />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-xs sm:text-sm text-text-primary">
+                          Add Product / Item to Challan
+                        </h4>
+                        <p className="text-[0.68rem] text-text-muted">
+                          Pick from inventory or type shade code, size, grade & quantity
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Pick from Warehouse Catalog */}
+                  {products.length > 0 && (
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-[0.68rem] font-bold text-text-secondary flex items-center gap-1.5">
+                        <Boxes size={13} className="text-blue-500" />
+                        <span>Pick from Warehouse Inventory (Auto-fills Code, Size, Grade & Rate)</span>
+                      </label>
+                      <select
+                        value={quickProductId}
+                        onChange={(e) => handleQuickSelectCatalogProduct(e.target.value)}
+                        className="glass-input text-xs py-2 px-3 rounded-xl bg-bg-secondary cursor-pointer font-medium"
+                      >
+                        <option value="">-- Select from Warehouse Catalog ({products.length} Products) or enter below --</option>
+                        {products.map(p => (
+                          <option key={p.id} value={p.id}>
+                            {p.code} - {p.name} {p.stock != null ? `(Stock: ${p.stock} PC)` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {/* Input Fields Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                    {/* Code / Shade */}
+                    <div className="sm:col-span-3 flex flex-col gap-1.5">
+                      <label className="text-xs font-semibold text-text-secondary">Code / Shade *</label>
+                      <input
+                        type="text"
+                        value={quickCode}
+                        onChange={(e) => setQuickCode(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddQuickProduct();
+                          }
+                        }}
+                        placeholder="e.g. MAPL-101"
+                        className="glass-input font-mono font-bold text-xs py-2 rounded-xl"
+                      />
+                    </div>
+
+                    {/* Size with Quick Chips */}
+                    <div className="sm:col-span-3 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-text-secondary">Size *</label>
+                        <div className="flex items-center gap-1">
+                          {['8x4', '10x4', '12x4'].map(s => (
+                            <button
+                              key={s}
+                              type="button"
+                              onClick={() => setQuickSize(s)}
+                              className={`text-[0.62rem] px-1.5 py-0.5 rounded-md font-mono cursor-pointer transition-colors ${
+                                quickSize === s 
+                                  ? 'bg-blue-600 text-white font-bold' 
+                                  : 'bg-bg-secondary text-text-muted hover:text-text-primary'
+                              }`}
+                            >
+                              {s}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={quickSize}
+                        onChange={(e) => setQuickSize(e.target.value)}
+                        placeholder="8x4"
+                        className="glass-input font-mono text-xs py-2 rounded-xl"
+                      />
+                    </div>
+
+                    {/* Grade with Quick Chips */}
+                    <div className="sm:col-span-3 flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-text-secondary">Grade</label>
+                        <div className="flex items-center gap-1">
+                          {['classic', 'lava', 'wood stay'].map(g => (
+                            <button
+                              key={g}
+                              type="button"
+                              onClick={() => setQuickGrade(g)}
+                              className={`text-[0.62rem] px-1.5 py-0.5 rounded-md cursor-pointer transition-colors ${
+                                quickGrade === g 
+                                  ? 'bg-blue-600 text-white font-bold' 
+                                  : 'bg-bg-secondary text-text-muted hover:text-text-primary'
+                              }`}
+                            >
+                              {g}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={quickGrade}
+                        onChange={(e) => setQuickGrade(e.target.value)}
+                        placeholder="e.g. classic"
+                        className="glass-input text-xs py-2 rounded-xl"
+                      />
+                    </div>
+
+                    {/* PC (Quantity) Stepper */}
+                    <div className="sm:col-span-3 flex flex-col gap-1.5">
+                      <label className="text-xs font-semibold text-text-secondary">PC (Quantity) *</label>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setQuickPc(prev => Math.max(1, prev - 1))}
+                          className="w-9 h-9 rounded-xl bg-bg-secondary hover:bg-white/10 text-text-primary flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                          title="Decrease by 1"
+                        >
+                          <Minus size={14} />
+                        </button>
+                        <input
+                          type="number"
+                          min={1}
+                          value={quickPc}
+                          onChange={(e) => setQuickPc(Math.max(1, Number(e.target.value) || 1))}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddQuickProduct();
+                            }
+                          }}
+                          className="glass-input font-mono font-extrabold text-center text-sm py-1.5 rounded-xl text-emerald-500 w-full"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setQuickPc(prev => prev + 1)}
+                          className="w-9 h-9 rounded-xl bg-bg-secondary hover:bg-white/10 text-text-primary flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                          title="Increase by 1"
+                        >
+                          <Plus size={14} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Secondary Details: Batch, Rate & Add Button */}
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-1">
+                    <div className="sm:col-span-3 flex flex-col gap-1.5">
+                      <label className="text-xs font-semibold text-text-secondary">Batch (Optional)</label>
+                      <input
+                        type="text"
+                        value={quickBatch}
+                        onChange={(e) => setQuickBatch(e.target.value)}
+                        placeholder="e.g. T-1142"
+                        className="glass-input font-mono text-xs py-2 rounded-xl"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-3 flex flex-col gap-1.5">
+                      <label className="text-xs font-semibold text-text-secondary">Rate (₹) (Optional)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={quickRate}
+                        onChange={(e) => setQuickRate(e.target.value ? Number(e.target.value) : '')}
+                        placeholder="₹ per PC"
+                        className="glass-input font-mono text-xs py-2 rounded-xl"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-6 flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={handleAddQuickProduct}
+                        className="w-full sm:w-auto btn-primary py-2.5 px-6 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                      >
+                        <Plus size={16} />
+                        <span>+ Add Item to Challan</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Date *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formDate}
-                    onChange={(e) => setFormDate(e.target.value)}
-                    placeholder="DD.MM.YY"
-                    className="glass-input text-xs font-mono py-2 rounded-xl"
-                  />
-                </div>
-              </div>
+                {/* Added Products Table */}
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-xs uppercase tracking-wider text-text-muted flex items-center gap-2">
+                      <Package size={15} className="text-emerald-500" />
+                      <span>Added Products List ({items.length} Items • {formTotalPieces} Total PC)</span>
+                    </h4>
+                  </div>
 
-              {/* Saved Party Selector */}
-              <div className="p-3 sm:p-3.5 rounded-2xl bg-blue-500/[0.06] border border-blue-500/20 flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-blue-500 dark:text-blue-400 flex items-center gap-1.5">
-                    <Users size={14} />
-                    <span>Select Saved Party (Auto-Fill Form)</span>
-                  </label>
-                  <Link
-                    href="/parties"
-                    target="_blank"
-                    className="text-[0.68rem] text-text-muted hover:text-blue-500 flex items-center gap-1 font-semibold transition-colors"
-                  >
-                    <span>Manage Parties</span>
-                    <ExternalLink size={11} />
-                  </Link>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <select
-                    value={selectedPartyId}
-                    onChange={(e) => handleSelectParty(e.target.value)}
-                    className="glass-input text-xs py-2 rounded-xl bg-bg-secondary flex-1 font-medium cursor-pointer"
-                  >
-                    <option value="">-- Choose from Saved Parties ({partiesList.length} Available) or type below --</option>
-                    {partiesList.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.partyName} {p.delivery ? `(${p.delivery})` : ''} {p.vehicleNo ? `• ${p.vehicleNo}` : ''}
-                      </option>
-                    ))}
-                  </select>
-
-                  {selectedPartyId && (
-                    <button
-                      type="button"
-                      onClick={handleClearSelectedParty}
-                      className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer text-xs flex items-center gap-1 shrink-0"
-                      title="Clear party selection"
-                    >
-                      <RotateCcw size={13} />
-                      <span className="hidden sm:inline">Reset</span>
-                    </button>
+                  {items.length === 0 ? (
+                    <div className="p-8 rounded-2xl border border-dashed border-glass-border flex flex-col items-center justify-center text-center gap-2 bg-bg-tertiary/40">
+                      <div className="w-12 h-12 rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
+                        <Boxes size={24} />
+                      </div>
+                      <p className="font-semibold text-sm text-text-primary">No products added to this challan yet</p>
+                      <p className="text-xs text-text-muted max-w-sm">
+                        Select a product from inventory above or enter shade code, size and quantity, then click &quot;+ Add Item to Challan&quot;.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="border border-glass-border rounded-2xl overflow-hidden shadow-xs">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="bg-bg-tertiary text-text-muted text-[0.68rem] uppercase font-semibold border-b border-glass-border">
+                            <th className="py-2.5 px-3 text-left w-[8%]">#</th>
+                            <th className="py-2.5 px-3 text-left w-[24%]">Product / Code</th>
+                            <th className="py-2.5 px-3 text-left w-[14%]">Size</th>
+                            <th className="py-2.5 px-3 text-left w-[16%]">Grade</th>
+                            <th className="py-2.5 px-3 text-left w-[12%]">Batch</th>
+                            <th className="py-2.5 px-3 text-right w-[12%]">Rate (₹)</th>
+                            <th className="py-2.5 px-3 text-center w-[18%]">Quantity (PC)</th>
+                            <th className="py-2.5 px-2 text-center w-[6%]"></th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-glass-border/40">
+                          {items.map((it, idx) => (
+                            <tr key={idx} className="hover:bg-bg-tertiary/30">
+                              <td className="py-2 px-3 font-mono text-text-muted font-bold">
+                                {idx + 1}
+                              </td>
+                              <td className="py-2 px-3">
+                                <span className="font-mono font-bold text-text-primary">
+                                  {it.code}
+                                </span>
+                              </td>
+                              <td className="py-2 px-3 font-mono font-medium text-text-secondary">
+                                {it.size}
+                              </td>
+                              <td className="py-2 px-3 text-text-secondary">
+                                {it.grade || '—'}
+                              </td>
+                              <td className="py-2 px-3 font-mono text-text-muted">
+                                {it.batch || '—'}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono text-text-secondary">
+                                {it.rate ? `₹${it.rate.toLocaleString('en-IN')}` : '—'}
+                              </td>
+                              <td className="py-2 px-3">
+                                <div className="flex items-center justify-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUpdateItemQuantity(idx, -1)}
+                                    className="w-6 h-6 rounded-lg bg-bg-secondary hover:bg-white/10 text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors"
+                                    title="Decrease quantity"
+                                  >
+                                    <Minus size={12} />
+                                  </button>
+                                  <span className="font-mono font-extrabold text-sm text-emerald-500 w-10 text-center">
+                                    {it.pc} PC
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleUpdateItemQuantity(idx, 1)}
+                                    className="w-6 h-6 rounded-lg bg-bg-secondary hover:bg-white/10 text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors"
+                                    title="Increase quantity"
+                                  >
+                                    <Plus size={12} />
+                                  </button>
+                                </div>
+                              </td>
+                              <td className="py-2 px-2 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveItemRow(idx)}
+                                  className="text-text-muted hover:text-rose-500 p-1.5 rounded-lg hover:bg-rose-500/10 cursor-pointer transition-colors"
+                                  title="Remove item"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-bg-tertiary/90 font-bold border-t border-glass-border">
+                            <td colSpan={5} className="py-3 px-3 text-text-primary">
+                              Total Products: {items.length}
+                            </td>
+                            <td className="py-3 px-3 text-right font-mono text-text-primary">
+                              {formTotalAmount > 0 ? `₹${formTotalAmount.toLocaleString('en-IN')}` : '—'}
+                            </td>
+                            <td className="py-3 px-3 text-center font-mono font-extrabold text-sm text-emerald-500">
+                              {formTotalPieces} PC
+                            </td>
+                            <td></td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
                   )}
                 </div>
 
-                {selectedPartyId && (
-                  <div className="text-[0.68rem] text-emerald-500 flex items-center gap-1 font-medium">
-                    <CheckCircle2 size={12} />
-                    <span>Details auto-populated from saved party! You can still edit any field below.</span>
-                  </div>
-                )}
-              </div>
-
-              {/* Row 2: Party Name, Mobile */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2 flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Party Name (Customer / Dealer) *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formPartyName}
-                    onChange={(e) => setFormPartyName(e.target.value)}
-                    placeholder="e.g. Aluminium glass ghar (Hazaribagh)"
-                    className="glass-input text-xs font-medium py-2 rounded-xl"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Party Mobile No.</label>
-                  <input
-                    type="tel"
-                    value={formMobileNo}
-                    onChange={(e) => setFormMobileNo(e.target.value)}
-                    placeholder="e.g. 9155158534"
-                    className="glass-input text-xs font-mono py-2 rounded-xl"
-                  />
-                </div>
-              </div>
-
-              {/* Row 3: D.P. (Dispatch Person), S.P. (Sales Person) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-text-secondary">D.P. (Dispatch Person)</label>
-                    <span className="text-[0.65rem] text-emerald-500 font-medium">
-                      Auto: {user?.name || 'Logged-in user'}
-                    </span>
-                  </div>
-                  <input
-                    type="text"
-                    value={formDispatchPerson}
-                    onChange={(e) => setFormDispatchPerson(e.target.value)}
-                    placeholder="e.g. Shruti Chakraborty"
-                    className="glass-input text-xs font-medium py-2 rounded-xl"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-text-secondary">S.P. (Sales Person)</label>
-                    <Link
-                      href="/sales-persons"
-                      target="_blank"
-                      className="text-[0.68rem] text-text-muted hover:text-blue-500 font-semibold transition-colors"
-                    >
-                      + Manage S.P.
-                    </Link>
-                  </div>
-                  <select
-                    value={formSalesPerson}
-                    onChange={(e) => setFormSalesPerson(e.target.value)}
-                    className="glass-input text-xs font-medium py-2 rounded-xl bg-bg-secondary cursor-pointer"
-                  >
-                    <option value="">-- Select Sales Person (S.P.) --</option>
-                    {salesPersonsList.map((sp) => (
-                      <option key={sp.id} value={sp.name}>
-                        {sp.name} {sp.phone ? `(${sp.phone})` : ''}
-                      </option>
-                    ))}
-                    {formSalesPerson && !salesPersonsList.some(s => s.name === formSalesPerson) && (
-                      <option value={formSalesPerson}>{formSalesPerson}</option>
-                    )}
-                  </select>
-                </div>
-              </div>
-
-              {/* Row 4: Vehicle No., Freight, Delivery */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Vehicle No.</label>
-                  <input
-                    type="text"
-                    value={formVehicleNo}
-                    onChange={(e) => setFormVehicleNo(e.target.value)}
-                    placeholder="e.g. JH01FR0211"
-                    className="glass-input text-xs font-mono uppercase py-2 rounded-xl"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Freight</label>
-                  <input
-                    type="text"
-                    value={formFreight}
-                    onChange={(e) => setFormFreight(e.target.value)}
-                    placeholder="e.g. Paid by Party / Paid by depo 420"
-                    className="glass-input text-xs py-2 rounded-xl"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Delivery Destination</label>
-                  <input
-                    type="text"
-                    value={formDelivery}
-                    onChange={(e) => setFormDelivery(e.target.value)}
-                    placeholder="e.g. Hazaribagh / RNC / Vikash Chowk"
-                    className="glass-input text-xs font-semibold py-2 rounded-xl"
-                  />
-                </div>
-              </div>
-
-              {/* Line Items Section (Matching the Challan Slip Table) */}
-              <div className="flex flex-col gap-2 pt-2 border-t border-glass-border">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-bold text-xs uppercase tracking-wider text-text-muted flex items-center gap-1.5">
-                    <Package size={14} className="text-blue-500" />
-                    Challan Line Items (Code, Size, Grade, PC)
-                  </h4>
+                {/* Step 1 Footer */}
+                <div className="flex items-center justify-between gap-3 pt-3 border-t border-glass-border">
                   <button
                     type="button"
-                    onClick={handleAddItemRow}
-                    className="btn-secondary py-1 px-2.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                    onClick={() => setIsCreateModalOpen(false)}
+                    className="px-4 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
                   >
-                    <Plus size={13} />
-                    <span>+ Add Row</span>
+                    Cancel
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (items.length === 0) {
+                        setFormError('Please add at least one product before proceeding to Challan details.');
+                        return;
+                      }
+                      setFormError('');
+                      setModalStep(2);
+                    }}
+                    disabled={items.length === 0}
+                    className="btn-primary py-2.5 px-6 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    <span>Next: Fill Challan & Party Details</span>
+                    <ArrowRight size={15} />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* STEP 2: FILL CHALLAN & PARTY DETAILS */}
+            {modalStep === 2 && (
+              <form onSubmit={handleSubmitChallan} className="flex flex-col gap-5">
+                {/* Products Summary Card with Quick Edit Button */}
+                <div className="p-3 sm:p-4 rounded-2xl bg-emerald-500/[0.08] border border-emerald-500/25 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-500 flex items-center justify-center shrink-0">
+                      <CheckCircle2 size={18} />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-xs sm:text-sm text-text-primary">
+                          {items.length} Products Selected
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-500 font-mono font-extrabold text-xs">
+                          {formTotalPieces} Total PC
+                        </span>
+                      </div>
+                      <p className="text-[0.68rem] text-text-muted mt-0.5">
+                        {items.map(it => `${it.code} (${it.pc} PC)`).join(', ')}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setModalStep(1)}
+                    className="btn-secondary py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  >
+                    <ArrowLeft size={13} />
+                    <span>Edit Products</span>
                   </button>
                 </div>
 
-                <div className="border border-glass-border rounded-xl overflow-hidden shadow-xs">
-                  <table className="w-full text-xs">
-                    <thead>
-                      <tr className="bg-bg-tertiary text-text-muted text-[0.65rem] uppercase font-semibold border-b border-glass-border">
-                        <th className="py-2 px-2 text-left w-[24%]">Product / Code *</th>
-                        <th className="py-2 px-2 text-left w-[15%]">Size *</th>
-                        <th className="py-2 px-2 text-left w-[14%]">Grade / Item</th>
-                        <th className="py-2 px-2 text-left w-[12%]">Batch</th>
-                        <th className="py-2 px-2 text-right w-[12%]">Rate (₹)</th>
-                        <th className="py-2 px-2 text-center w-[13%]">PC (Qty) *</th>
-                        <th className="py-2 px-1 text-center w-[10%]"></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-glass-border/40">
-                      {items.map((it, idx) => (
-                        <tr key={idx} className="hover:bg-bg-secondary/30">
-                          {/* Code + Godown Product picker */}
-                          <td className="py-1.5 px-2">
-                            <div className="flex flex-col gap-1">
-                              {products.length > 0 && (
-                                <select
-                                  value={it.productId}
-                                  onChange={(e) => handleSelectProduct(idx, e.target.value)}
-                                  className="glass-input text-[0.68rem] py-1 px-1.5 rounded-lg cursor-pointer"
-                                >
-                                  <option value="">-- Pick from Inventory --</option>
-                                  {products.map(p => (
-                                    <option key={p.id} value={p.id}>
-                                      {p.code} - {p.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              )}
-                              <input
-                                type="text"
-                                required
-                                value={it.code}
-                                onChange={(e) => handleItemChange(idx, 'code', e.target.value)}
-                                placeholder="e.g. MAPL-101"
-                                className="glass-input font-mono font-bold text-xs py-1 px-2 rounded-lg"
-                              />
-                            </div>
-                          </td>
+                {/* Row 1: Challan No, Date */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-text-secondary">Challan No. *</label>
+                    <input
+                      type="text"
+                      required
+                      value={formChallanNo}
+                      onChange={(e) => setFormChallanNo(e.target.value)}
+                      placeholder="e.g. 46"
+                      className="glass-input text-xs font-mono font-bold py-2 rounded-xl text-red-500"
+                    />
+                  </div>
 
-                          {/* Size */}
-                          <td className="py-1.5 px-2">
-                            <input
-                              type="text"
-                              required
-                              value={it.size}
-                              onChange={(e) => handleItemChange(idx, 'size', e.target.value)}
-                              placeholder="10x4"
-                              className="glass-input font-mono text-xs py-1 px-2 rounded-lg"
-                            />
-                          </td>
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-text-secondary">Date *</label>
+                    <input
+                      type="text"
+                      required
+                      value={formDate}
+                      onChange={(e) => setFormDate(e.target.value)}
+                      placeholder="DD.MM.YY"
+                      className="glass-input text-xs font-mono py-2 rounded-xl"
+                    />
+                  </div>
+                </div>
 
-                          {/* Grade */}
-                          <td className="py-1.5 px-2">
-                            <input
-                              type="text"
-                              value={it.grade}
-                              onChange={(e) => handleItemChange(idx, 'grade', e.target.value)}
-                              placeholder="classic / lava"
-                              className="glass-input text-xs py-1 px-2 rounded-lg"
-                            />
-                          </td>
+                {/* Saved Party Selector */}
+                <div className="p-3 sm:p-3.5 rounded-2xl bg-blue-500/[0.06] border border-blue-500/20 flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-blue-500 dark:text-blue-400 flex items-center gap-1.5">
+                      <Users size={14} />
+                      <span>Select Saved Party (Auto-Fill Form)</span>
+                    </label>
+                    <Link
+                      href="/parties"
+                      target="_blank"
+                      className="text-[0.68rem] text-text-muted hover:text-blue-500 flex items-center gap-1 font-semibold transition-colors"
+                    >
+                      <span>Manage Parties</span>
+                      <ExternalLink size={11} />
+                    </Link>
+                  </div>
 
-                          {/* Batch */}
-                          <td className="py-1.5 px-2">
-                            <input
-                              type="text"
-                              value={it.batch}
-                              onChange={(e) => handleItemChange(idx, 'batch', e.target.value)}
-                              placeholder="T-1142"
-                              className="glass-input font-mono text-xs py-1 px-2 rounded-lg"
-                            />
-                          </td>
-
-                          {/* Rate */}
-                          <td className="py-1.5 px-2">
-                            <input
-                              type="number"
-                              min={0}
-                              value={it.rate || ''}
-                              onChange={(e) => handleItemChange(idx, 'rate', Number(e.target.value))}
-                              placeholder="Rate"
-                              className="glass-input font-mono text-right text-xs py-1 px-2 rounded-lg"
-                            />
-                          </td>
-
-                          {/* PC (Pieces) */}
-                          <td className="py-1.5 px-2">
-                            <input
-                              type="number"
-                              min={1}
-                              required
-                              value={it.pc}
-                              onChange={(e) => handleItemChange(idx, 'pc', Math.max(1, Number(e.target.value)))}
-                              className="glass-input font-mono font-bold text-center text-sm py-1 px-2 rounded-lg text-emerald-500"
-                            />
-                          </td>
-
-                          {/* Delete row */}
-                          <td className="py-1.5 px-1 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveItemRow(idx)}
-                              disabled={items.length <= 1}
-                              className="text-text-muted hover:text-rose-500 disabled:opacity-30 p-1 rounded cursor-pointer"
-                              title="Remove item"
-                            >
-                              <X size={15} />
-                            </button>
-                          </td>
-                        </tr>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={selectedPartyId}
+                      onChange={(e) => handleSelectParty(e.target.value)}
+                      className="glass-input text-xs py-2 rounded-xl bg-bg-secondary flex-1 font-medium cursor-pointer"
+                    >
+                      <option value="">-- Choose from Saved Parties ({partiesList.length} Available) or type below --</option>
+                      {partiesList.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.partyName} {p.delivery ? `(${p.delivery})` : ''} {p.vehicleNo ? `• ${p.vehicleNo}` : ''}
+                        </option>
                       ))}
-                    </tbody>
-                    <tfoot>
-                      <tr className="bg-bg-tertiary/80 font-bold border-t border-glass-border">
-                        <td colSpan={4} className="py-2.5 px-3">
-                          Total Rows: {items.length}
-                        </td>
-                        <td className="py-2.5 px-2 text-right font-mono">
-                          ₹{formTotalAmount.toLocaleString('en-IN')}
-                        </td>
-                        <td className="py-2.5 px-2 text-center font-mono font-extrabold text-sm text-emerald-500">
-                          {formTotalPieces} PC
-                        </td>
-                        <td></td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </div>
+                    </select>
 
-              {/* Stock Deduct Option */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-bg-tertiary border border-glass-border">
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="deductStock"
-                    checked={formDeductStock}
-                    onChange={(e) => setFormDeductStock(e.target.checked)}
-                    className="w-4 h-4 rounded text-blue-600 cursor-pointer"
-                  />
-                  <label htmlFor="deductStock" className="text-xs text-text-primary cursor-pointer select-none">
-                    Automatically deduct pieces from warehouse stock inventory
-                  </label>
-                </div>
+                    {selectedPartyId && (
+                      <button
+                        type="button"
+                        onClick={handleClearSelectedParty}
+                        className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer text-xs flex items-center gap-1 shrink-0"
+                        title="Clear party selection"
+                      >
+                        <RotateCcw size={13} />
+                        <span className="hidden sm:inline">Reset</span>
+                      </button>
+                    )}
+                  </div>
 
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="savePartyDir"
-                    checked={savePartyToDirectory}
-                    onChange={(e) => setSavePartyToDirectory(e.target.checked)}
-                    className="w-4 h-4 rounded text-blue-600 cursor-pointer"
-                  />
-                  <label htmlFor="savePartyDir" className="text-xs text-text-secondary cursor-pointer select-none">
-                    Save to Parties directory
-                  </label>
-                </div>
-              </div>
-
-              {/* Submit Buttons */}
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-glass-border">
-                <button
-                  type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="btn-primary py-2 px-5 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-lg"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <div className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
-                      <span>Saving Challan...</span>
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 size={15} />
-                      <span>Save & Preview PDF</span>
-                    </>
+                  {selectedPartyId && (
+                    <div className="text-[0.68rem] text-emerald-500 flex items-center gap-1 font-medium">
+                      <CheckCircle2 size={12} />
+                      <span>Details auto-populated from saved party! You can still edit any field below.</span>
+                    </div>
                   )}
-                </button>
-              </div>
-            </form>
+                </div>
+
+                {/* Row 2: Party Name, Mobile */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="sm:col-span-2 flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-text-secondary">Party Name (Customer / Dealer) *</label>
+                    <input
+                      type="text"
+                      required
+                      value={formPartyName}
+                      onChange={(e) => setFormPartyName(e.target.value)}
+                      placeholder="e.g. Aluminium glass ghar (Hazaribagh)"
+                      className="glass-input text-xs font-medium py-2 rounded-xl"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-text-secondary">Party Mobile No.</label>
+                    <input
+                      type="tel"
+                      value={formMobileNo}
+                      onChange={(e) => setFormMobileNo(e.target.value)}
+                      placeholder="e.g. 9155158534"
+                      className="glass-input text-xs font-mono py-2 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                {/* Row 3: D.P. (Dispatch Person), S.P. (Sales Person) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-text-secondary">D.P. (Dispatch Person)</label>
+                      <span className="text-[0.65rem] text-emerald-500 font-medium">
+                        Auto: {user?.name || 'Logged-in user'}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      value={formDispatchPerson}
+                      onChange={(e) => setFormDispatchPerson(e.target.value)}
+                      placeholder="e.g. Shruti Chakraborty"
+                      className="glass-input text-xs font-medium py-2 rounded-xl"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-semibold text-text-secondary">S.P. (Sales Person)</label>
+                      <Link
+                        href="/sales-persons"
+                        target="_blank"
+                        className="text-[0.68rem] text-text-muted hover:text-blue-500 font-semibold transition-colors"
+                      >
+                        + Manage S.P.
+                      </Link>
+                    </div>
+                    <select
+                      value={formSalesPerson}
+                      onChange={(e) => setFormSalesPerson(e.target.value)}
+                      className="glass-input text-xs font-medium py-2 rounded-xl bg-bg-secondary cursor-pointer"
+                    >
+                      <option value="">-- Select Sales Person (S.P.) --</option>
+                      {salesPersonsList.map((sp) => (
+                        <option key={sp.id} value={sp.name}>
+                          {sp.name} {sp.phone ? `(${sp.phone})` : ''}
+                        </option>
+                      ))}
+                      {formSalesPerson && !salesPersonsList.some(s => s.name === formSalesPerson) && (
+                        <option value={formSalesPerson}>{formSalesPerson}</option>
+                      )}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Row 4: Vehicle No., Freight, Delivery */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-text-secondary">Vehicle No.</label>
+                    <input
+                      type="text"
+                      value={formVehicleNo}
+                      onChange={(e) => setFormVehicleNo(e.target.value)}
+                      placeholder="e.g. JH01FR0211"
+                      className="glass-input text-xs font-mono uppercase py-2 rounded-xl"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-text-secondary">Freight</label>
+                    <input
+                      type="text"
+                      value={formFreight}
+                      onChange={(e) => setFormFreight(e.target.value)}
+                      placeholder="e.g. Paid by Party / Paid by depo 420"
+                      className="glass-input text-xs py-2 rounded-xl"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-text-secondary">Delivery Destination</label>
+                    <input
+                      type="text"
+                      value={formDelivery}
+                      onChange={(e) => setFormDelivery(e.target.value)}
+                      placeholder="e.g. Hazaribagh / RNC / Vikash Chowk"
+                      className="glass-input text-xs font-semibold py-2 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                {/* Stock Deduct & Save Party Options */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-bg-tertiary border border-glass-border">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="deductStock"
+                      checked={formDeductStock}
+                      onChange={(e) => setFormDeductStock(e.target.checked)}
+                      className="w-4 h-4 rounded text-blue-600 cursor-pointer"
+                    />
+                    <label htmlFor="deductStock" className="text-xs text-text-primary cursor-pointer select-none">
+                      Automatically deduct pieces from warehouse stock inventory
+                    </label>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="savePartyDir"
+                      checked={savePartyToDirectory}
+                      onChange={(e) => setSavePartyToDirectory(e.target.checked)}
+                      className="w-4 h-4 rounded text-blue-600 cursor-pointer"
+                    />
+                    <label htmlFor="savePartyDir" className="text-xs text-text-secondary cursor-pointer select-none">
+                      Save to Parties directory
+                    </label>
+                  </div>
+                </div>
+
+                {/* Submit Buttons */}
+                <div className="flex items-center justify-between gap-3 pt-3 border-t border-glass-border">
+                  <button
+                    type="button"
+                    onClick={() => setModalStep(1)}
+                    className="btn-secondary py-2 px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowLeft size={14} />
+                    <span>Back to Products</span>
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsCreateModalOpen(false)}
+                      className="px-4 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="btn-primary py-2 px-5 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-lg"
+                    >
+                      {isSubmitting ? (
+                        <>
+                          <div className="w-3.5 h-3.5 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                          <span>Saving Challan...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 size={15} />
+                          <span>Save & Preview PDF</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
