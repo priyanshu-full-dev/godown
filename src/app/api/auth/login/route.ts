@@ -46,12 +46,14 @@ export async function POST(req: NextRequest) {
         isActive: true
       });
 
+      const defaultAdminMenus = ['billing', 'parties', 'products', 'attendance', 'users'];
       const token = await signToken({
         userId: newAdmin._id.toString(),
         phone: newAdmin.phone,
         name: newAdmin.name,
         role: newAdmin.role,
-        branch: newAdmin.branch
+        branch: newAdmin.branch,
+        allowedMenus: defaultAdminMenus
       });
 
       const response = NextResponse.json({
@@ -64,7 +66,8 @@ export async function POST(req: NextRequest) {
           name: newAdmin.name,
           phone: newAdmin.phone,
           role: newAdmin.role,
-          branch: newAdmin.branch
+          branch: newAdmin.branch,
+          allowedMenus: defaultAdminMenus
         }
       });
 
@@ -97,12 +100,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const userMenus = user.allowedMenus && user.allowedMenus.length > 0 
+      ? user.allowedMenus 
+      : (user.role === 'admin' ? ['billing', 'parties', 'products', 'attendance', 'users'] : ['billing', 'parties', 'products']);
+
     const token = await signToken({
       userId: user._id.toString(),
       phone: user.phone,
       name: user.name,
       role: user.role,
-      branch: user.branch || 'Delhi'
+      branch: user.branch || 'Delhi',
+      allowedMenus: userMenus
     });
 
     const response = NextResponse.json({
@@ -114,7 +122,8 @@ export async function POST(req: NextRequest) {
         name: user.name,
         phone: user.phone,
         role: user.role,
-        branch: user.branch || 'Delhi'
+        branch: user.branch || 'Delhi',
+        allowedMenus: userMenus
       }
     });
 

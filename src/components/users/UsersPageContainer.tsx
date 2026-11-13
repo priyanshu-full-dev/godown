@@ -46,3 +46,4 @@ export default function UsersPageContainer() {
 
   return <UsersView initialUsers={users} />;
 }
+

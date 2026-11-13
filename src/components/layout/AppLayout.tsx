@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { 
@@ -75,6 +75,39 @@ export default function AppLayout({
 
   const currentTab = getActiveItemId();
 
+  // Filter navigation items based on user role and assigned permissions
+  const visibleNavItems = useMemo(() => {
+    if (!user) return NAV_ITEMS;
+    if (user.role === 'admin') return NAV_ITEMS;
+
+    if (Array.isArray(user.allowedMenus) && user.allowedMenus.length > 0) {
+      return NAV_ITEMS.filter((item) => user.allowedMenus!.includes(item.id));
+    }
+
+    // Default fallback: staff don't see users management
+    return NAV_ITEMS.filter((item) => item.id !== 'users');
+  }, [user]);
+
+  // Redirect if visiting an unauthorized menu directly
+  useEffect(() => {
+    if (!user || user.role === 'admin' || !pathname) return;
+
+    const allowed = Array.isArray(user.allowedMenus) && user.allowedMenus.length > 0
+      ? user.allowedMenus
+      : ['billing', 'parties', 'products', 'attendance'];
+
+    const currentNav = NAV_ITEMS.find(
+      (item) => item.href === pathname || (item.href !== '/' && pathname.startsWith(item.href))
+    );
+
+    if (currentNav && !allowed.includes(currentNav.id)) {
+      const firstAllowed = NAV_ITEMS.find((item) => allowed.includes(item.id));
+      if (firstAllowed) {
+        router.replace(firstAllowed.href);
+      }
+    }
+  }, [pathname, user, router]);
+
   useEffect(() => {
     const savedTheme = (localStorage.getItem('theme') as 'dark' | 'light') || 'dark';
     document.documentElement.setAttribute('data-theme', savedTheme);
@@ -137,7 +170,7 @@ export default function AppLayout({
         </Link>
 
         <nav className="flex flex-col gap-1.5">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = currentTab === item.id;
             return (
@@ -312,7 +345,7 @@ export default function AppLayout({
           </div>
 
           <nav className="flex flex-col gap-1.5 mt-2">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = currentTab === item.id;
               return (

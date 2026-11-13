@@ -2,6 +2,9 @@ import mongoose, { Schema, Document, Model } from 'mongoose';
 
 export type UserRole = 'admin' | 'manager' | 'staff';
 
+export const ALL_MENU_IDS = ['billing', 'parties', 'products', 'attendance', 'users'] as const;
+export type MenuId = typeof ALL_MENU_IDS[number];
+
 export interface IUser extends Document {
   phone: string;
   name: string;
@@ -9,6 +12,7 @@ export interface IUser extends Document {
   role: UserRole;
   branch: string;
   isActive: boolean;
+  allowedMenus: string[];
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -43,6 +47,10 @@ const UserSchema: Schema = new Schema(
     isActive: { 
       type: Boolean, 
       default: true 
+    },
+    allowedMenus: {
+      type: [String],
+      default: ['billing', 'parties', 'products', 'attendance', 'users']
     }
   },
   {
@@ -52,4 +60,3 @@ const UserSchema: Schema = new Schema(
 
 export const UserModel: Model<IUser> = 
   mongoose.models.User || mongoose.model<IUser>('User', UserSchema);
-

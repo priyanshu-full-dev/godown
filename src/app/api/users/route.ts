@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { UserModel, IUser, UserRole } from '@/models/User';
+import { UserModel, IUser, UserRole, ALL_MENU_IDS } from '@/models/User';
 import { normalizePhone, hashPassword } from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
@@ -35,6 +35,9 @@ export async function GET(req: NextRequest) {
       role: u.role,
       branch: u.branch || 'Delhi',
       isActive: u.isActive !== false,
+      allowedMenus: Array.isArray(u.allowedMenus) && u.allowedMenus.length > 0 
+        ? u.allowedMenus 
+        : (u.role === 'admin' ? [...ALL_MENU_IDS] : ['billing', 'parties', 'products']),
       createdAt: u.createdAt,
       updatedAt: u.updatedAt
     }));
@@ -54,7 +57,15 @@ export async function POST(req: NextRequest) {
     await connectToDatabase();
     const body = await req.json();
 
-    const { name, phone, password, role = 'staff', branch = 'Delhi', isActive = true } = body;
+    const { 
+      name, 
+      phone, 
+      password, 
+      role = 'staff', 
+      branch = 'Delhi', 
+      isActive = true,
+      allowedMenus 
+    } = body;
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return NextResponse.json(
@@ -99,13 +110,23 @@ export async function POST(req: NextRequest) {
 
     const hashedPassword = await hashPassword(password);
 
+    // Validate menus or set defaults
+    let finalMenus: string[] = [];
+    if (Array.isArray(allowedMenus) && allowedMenus.length > 0) {
+      finalMenus = allowedMenus.filter((m: string) => ALL_MENU_IDS.includes(m as typeof ALL_MENU_IDS[number]));
+    }
+    if (finalMenus.length === 0) {
+      finalMenus = assignedRole === 'admin' ? [...ALL_MENU_IDS] : ['billing', 'parties', 'products'];
+    }
+
     const newUser = await UserModel.create({
       name: name.trim(),
       phone: cleanPhone,
       password: hashedPassword,
       role: assignedRole,
       branch: branch?.trim() || 'Delhi',
-      isActive: Boolean(isActive)
+      isActive: Boolean(isActive),
+      allowedMenus: finalMenus
     });
 
     return NextResponse.json({
@@ -118,6 +139,7 @@ export async function POST(req: NextRequest) {
         role: newUser.role,
         branch: newUser.branch,
         isActive: newUser.isActive,
+        allowedMenus: newUser.allowedMenus,
         createdAt: newUser.createdAt
       }
     }, { status: 201 });

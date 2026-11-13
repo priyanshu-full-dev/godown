@@ -9,6 +9,7 @@ export interface AuthUser {
   phone: string;
   role: 'admin' | 'manager' | 'staff';
   branch: string;
+  allowedMenus?: string[];
 }
 
 interface AuthContextType {

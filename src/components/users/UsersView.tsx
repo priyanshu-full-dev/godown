@@ -18,7 +18,8 @@ import {
   EyeOff, 
   Building2,
   Lock,
-  User as UserIcon
+  User as UserIcon,
+  Check
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
@@ -29,6 +30,7 @@ export interface UserItem {
   role: 'admin' | 'manager' | 'staff';
   branch: string;
   isActive: boolean;
+  allowedMenus?: string[];
   createdAt?: string;
   updatedAt?: string;
 }
@@ -36,6 +38,14 @@ export interface UserItem {
 interface UsersViewProps {
   initialUsers: UserItem[];
 }
+
+export const MENU_DEFINITIONS = [
+  { id: 'billing', label: 'Billing & Challan', desc: 'Create, search and print delivery challans' },
+  { id: 'parties', label: 'Parties', desc: 'Customer, dealer & transport directory' },
+  { id: 'products', label: 'Products', desc: 'Warehouse catalog, categories and inventory' },
+  { id: 'attendance', label: 'Attendance', desc: 'Employee attendance, shifts and roster' },
+  { id: 'users', label: 'Users & Logins', desc: 'Create and manage user login accounts' },
+];
 
 export default function UsersView({ initialUsers }: UsersViewProps) {
   const { user: currentUser } = useAuth();
@@ -54,6 +64,7 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
   const [formRole, setFormRole] = useState<'admin' | 'manager' | 'staff'>('staff');
   const [formBranch, setFormBranch] = useState('Delhi');
   const [formIsActive, setFormIsActive] = useState(true);
+  const [formAllowedMenus, setFormAllowedMenus] = useState<string[]>(['billing', 'parties', 'products']);
   const [showPassword, setShowPassword] = useState(false);
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -74,6 +85,7 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
     setFormRole('staff');
     setFormBranch('Delhi');
     setFormIsActive(true);
+    setFormAllowedMenus(['billing', 'parties', 'products']);
     setShowPassword(false);
     setFormError(null);
     setIsModalOpen(true);
@@ -87,9 +99,39 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
     setFormRole(u.role);
     setFormBranch(u.branch || 'Delhi');
     setFormIsActive(u.isActive !== false);
+    setFormAllowedMenus(
+      Array.isArray(u.allowedMenus) && u.allowedMenus.length > 0
+        ? u.allowedMenus
+        : (u.role === 'admin' ? MENU_DEFINITIONS.map(m => m.id) : ['billing', 'parties', 'products'])
+    );
     setShowPassword(false);
     setFormError(null);
     setIsModalOpen(true);
+  };
+
+  // Change role and auto-suggest menus
+  const handleRoleChange = (role: 'admin' | 'manager' | 'staff') => {
+    setFormRole(role);
+    if (role === 'admin') {
+      setFormAllowedMenus(MENU_DEFINITIONS.map(m => m.id));
+    } else if (role === 'manager') {
+      setFormAllowedMenus(['billing', 'parties', 'products', 'attendance']);
+    } else {
+      setFormAllowedMenus(['billing', 'parties', 'products']);
+    }
+  };
+
+  const toggleMenuPermission = (menuId: string) => {
+    setFormAllowedMenus(prev => {
+      if (prev.includes(menuId)) {
+        if (prev.length <= 1) {
+          alert('User must have access to at least 1 menu.');
+          return prev;
+        }
+        return prev.filter(m => m !== menuId);
+      }
+      return [...prev, menuId];
+    });
   };
 
   const handleSubmitUser = async (e: React.FormEvent) => {
@@ -112,6 +154,11 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
       return;
     }
 
+    if (formAllowedMenus.length === 0) {
+      setFormError('Please select at least one menu for the user.');
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -120,7 +167,8 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
         phone: cleanPhone,
         role: formRole,
         branch: formBranch.trim() || 'Delhi',
-        isActive: formIsActive
+        isActive: formIsActive,
+        allowedMenus: formAllowedMenus
       };
 
       if (formPassword.trim()) {
@@ -256,7 +304,7 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
               Users & Logins
             </h1>
             <p className="text-xs text-text-muted mt-0.5">
-              Create warehouse users, manage mobile credentials, and assign roles
+              Create warehouse users, manage credentials, and assign menu permissions
             </p>
           </div>
         </div>
@@ -367,12 +415,13 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
 
         {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[700px]">
+          <table className="w-full text-left border-collapse min-w-[760px]">
             <thead>
               <tr className="border-b border-glass-border bg-white/[0.02] text-[0.68rem] uppercase tracking-wider font-semibold text-text-muted">
                 <th className="py-3 px-4">User Name</th>
                 <th className="py-3 px-4">Mobile / Login ID</th>
                 <th className="py-3 px-4">Role</th>
+                <th className="py-3 px-4">Allowed Menus</th>
                 <th className="py-3 px-4">Branch</th>
                 <th className="py-3 px-4">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
@@ -381,7 +430,7 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
             <tbody className="divide-y divide-glass-border/40 text-xs">
               {filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-text-muted">
+                  <td colSpan={7} className="py-12 text-center text-text-muted">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center text-text-muted">
                         <UserCog size={24} />
@@ -398,6 +447,9 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
               ) : (
                 filteredUsers.map((u) => {
                   const isCurrent = currentUser?.phone === u.phone;
+                  const userMenus = Array.isArray(u.allowedMenus) && u.allowedMenus.length > 0
+                    ? u.allowedMenus
+                    : (u.role === 'admin' ? MENU_DEFINITIONS.map(m => m.id) : ['billing', 'parties', 'products']);
 
                   return (
                     <tr
@@ -442,6 +494,30 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
                         {getRoleBadge(u.role)}
                       </td>
 
+                      {/* Allowed Menus */}
+                      <td className="py-3.5 px-4">
+                        <div className="flex flex-wrap gap-1 max-w-xs">
+                          {userMenus.length === MENU_DEFINITIONS.length ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.65rem] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                              <Check size={10} />
+                              <span>All Menus ({userMenus.length})</span>
+                            </span>
+                          ) : (
+                            userMenus.map((mId) => {
+                              const found = MENU_DEFINITIONS.find(m => m.id === mId);
+                              return (
+                                <span 
+                                  key={mId} 
+                                  className="px-1.5 py-0.5 rounded bg-white/5 border border-glass-border text-[0.65rem] text-text-secondary font-medium"
+                                >
+                                  {found?.label || mId}
+                                </span>
+                              );
+                            })
+                          )}
+                        </div>
+                      </td>
+
                       {/* Branch */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-1.5 text-text-secondary">
@@ -472,7 +548,7 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
                             type="button"
                             onClick={() => handleOpenEditModal(u)}
                             className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
-                            title="Edit User or Reset Password"
+                            title="Edit User, Permissions or Password"
                           >
                             <Edit3 size={15} />
                           </button>
@@ -505,7 +581,7 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
         >
           <div 
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg bg-bg-secondary border border-glass-border rounded-3xl p-5 sm:p-7 shadow-2xl flex flex-col gap-5 max-h-[92vh] overflow-y-auto"
+            className="w-full max-w-xl bg-bg-secondary border border-glass-border rounded-3xl p-5 sm:p-7 shadow-2xl flex flex-col gap-5 max-h-[92vh] overflow-y-auto"
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-3 border-b border-glass-border">
@@ -515,10 +591,10 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
                 </div>
                 <div>
                   <h3 className="font-bold text-base sm:text-lg text-text-primary">
-                    {editingUser ? 'Edit User Account' : 'Create New User'}
+                    {editingUser ? 'Edit User & Permissions' : 'Create New User'}
                   </h3>
                   <p className="text-[0.68rem] text-text-muted">
-                    Warehouse staff login credentials & role assignment
+                    Warehouse staff login credentials & menu access control
                   </p>
                 </div>
               </div>
@@ -555,14 +631,14 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
                 />
               </div>
 
-              {/* Mobile Number */}
+              {/* Mobile Number - Clean Input Group (Fixes Alignment Issue) */}
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-semibold text-text-secondary flex items-center justify-between">
                   <span>Mobile Number (Login ID) *</span>
                   <span className="text-[0.68rem] text-text-muted">Used to sign in</span>
                 </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-text-muted font-bold">
+                <div className="flex items-center rounded-xl overflow-hidden border border-glass-border focus-within:border-blue-500 bg-black/20 dark:bg-black/25 transition-colors">
+                  <span className="px-3.5 py-2.5 bg-white/5 border-r border-glass-border text-xs font-mono text-text-muted font-bold select-none shrink-0">
                     +91
                   </span>
                   <input
@@ -572,31 +648,34 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
                     value={formPhone}
                     onChange={(e) => setFormPhone(e.target.value.replace(/\D/g, ''))}
                     placeholder="9876543210"
-                    className="glass-input text-xs font-mono font-semibold py-2.5 pl-12 rounded-xl w-full"
+                    className="w-full bg-transparent px-3 py-2.5 text-xs font-mono font-semibold text-text-primary outline-none"
                   />
                 </div>
               </div>
 
-              {/* Password */}
+              {/* Password - Clean Input Group (Fixes Alignment Issue) */}
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-semibold text-text-secondary flex items-center justify-between">
                   <span>Password {editingUser ? '(Leave empty to keep existing)' : '*'}</span>
                   <span className="text-[0.68rem] text-text-muted">Min. 4 characters</span>
                 </label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" size={15} />
+                <div className="flex items-center rounded-xl overflow-hidden border border-glass-border focus-within:border-blue-500 bg-black/20 dark:bg-black/25 transition-colors">
+                  <span className="pl-3.5 pr-2 text-text-muted select-none shrink-0 flex items-center">
+                    <Lock size={15} />
+                  </span>
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required={!editingUser}
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
                     placeholder={editingUser ? '•••••••• (unchanged)' : 'Enter strong password'}
-                    className="glass-input text-xs py-2.5 pl-9 pr-10 rounded-xl w-full font-mono"
+                    className="w-full bg-transparent py-2.5 pr-2 text-xs font-mono text-text-primary outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
+                    className="px-3.5 py-2.5 text-text-muted hover:text-text-primary cursor-pointer shrink-0 transition-colors"
+                    tabIndex={-1}
                   >
                     {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
@@ -605,17 +684,17 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
 
               {/* Role Selection */}
               <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-text-secondary">Role & Permissions *</label>
+                <label className="text-xs font-semibold text-text-secondary">Role *</label>
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { id: 'admin', label: 'Admin', desc: 'Full system control' },
-                    { id: 'manager', label: 'Manager', desc: 'Challan & stock' },
-                    { id: 'staff', label: 'Staff', desc: 'Standard access' }
+                    { id: 'admin', label: 'Admin', desc: 'All menus & full control' },
+                    { id: 'manager', label: 'Manager', desc: 'Challan & operations' },
+                    { id: 'staff', label: 'Staff', desc: 'Custom allowed menus' }
                   ].map((r) => (
                     <button
                       key={r.id}
                       type="button"
-                      onClick={() => setFormRole(r.id as 'admin' | 'manager' | 'staff')}
+                      onClick={() => handleRoleChange(r.id as 'admin' | 'manager' | 'staff')}
                       className={`p-2.5 rounded-xl border text-left flex flex-col gap-0.5 transition-all cursor-pointer ${
                         formRole === r.id
                           ? 'border-blue-500 bg-blue-500/10 text-text-primary shadow-xs'
@@ -626,6 +705,70 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
                       <span className="text-[0.65rem] text-text-muted leading-tight">{r.desc}</span>
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* MENU PERMISSION SELECTOR (User Requirement: "manu select karne ka option do jisse manu usko de dake baki ka nhi") */}
+              <div className="flex flex-col gap-2.5 p-3.5 rounded-2xl bg-blue-500/[0.04] border border-blue-500/20">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <label className="text-xs font-bold text-text-primary flex items-center gap-1.5">
+                      <ShieldCheck size={14} className="text-blue-500" />
+                      <span>Select Allowed Menus (Permissions)</span>
+                    </label>
+                    <p className="text-[0.68rem] text-text-muted">
+                      User will ONLY see the checked menus in the sidebar. Unchecked menus are hidden.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFormAllowedMenus(MENU_DEFINITIONS.map(m => m.id))}
+                      className="text-[0.68rem] text-blue-500 hover:underline font-semibold cursor-pointer"
+                    >
+                      All
+                    </button>
+                    <span className="text-text-muted text-xs">•</span>
+                    <button
+                      type="button"
+                      onClick={() => setFormAllowedMenus(['billing'])}
+                      className="text-[0.68rem] text-text-muted hover:text-text-primary font-semibold cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1">
+                  {MENU_DEFINITIONS.map((menu) => {
+                    const isChecked = formAllowedMenus.includes(menu.id);
+                    return (
+                      <label
+                        key={menu.id}
+                        className={`p-2.5 rounded-xl border flex items-start gap-2.5 cursor-pointer transition-all ${
+                          isChecked 
+                            ? 'bg-blue-500/10 border-blue-500/35 text-text-primary shadow-2xs' 
+                            : 'bg-black/10 dark:bg-black/20 border-glass-border hover:bg-white/5 text-text-muted'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleMenuPermission(menu.id)}
+                          className="mt-0.5 w-4 h-4 rounded text-blue-600 cursor-pointer shrink-0 accent-blue-600"
+                        />
+                        <div className="flex flex-col min-w-0">
+                          <span className={`text-xs font-semibold ${isChecked ? 'text-text-primary' : 'text-text-secondary'}`}>
+                            {menu.label}
+                          </span>
+                          <span className="text-[0.65rem] text-text-muted leading-tight">
+                            {menu.desc}
+                          </span>
+                        </div>
+                      </label>
+                    );
+                  })}
                 </div>
               </div>
 

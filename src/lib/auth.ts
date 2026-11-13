@@ -12,6 +12,7 @@ export interface TokenPayload {
   name: string;
   role: 'admin' | 'manager' | 'staff';
   branch: string;
+  allowedMenus?: string[];
 }
 
 // Sign a secure JWT token (valid for 30 days)

@@ -24,7 +24,8 @@ export async function GET(req: NextRequest) {
         name: user.name,
         phone: user.phone,
         role: user.role,
-        branch: user.branch || 'Delhi'
+        branch: user.branch || 'Delhi',
+        allowedMenus: user.allowedMenus || ['billing', 'parties', 'products', 'attendance', 'users']
       }
     });
   } catch (error: unknown) {

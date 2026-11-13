@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
-import { UserModel, IUser, UserRole } from '@/models/User';
+import { UserModel, IUser, UserRole, ALL_MENU_IDS } from '@/models/User';
 import { normalizePhone, hashPassword } from '@/lib/auth';
 
 export async function GET(
@@ -25,6 +25,9 @@ export async function GET(
         role: user.role,
         branch: user.branch || 'Delhi',
         isActive: user.isActive !== false,
+        allowedMenus: Array.isArray(user.allowedMenus) && user.allowedMenus.length > 0 
+          ? user.allowedMenus 
+          : (user.role === 'admin' ? [...ALL_MENU_IDS] : ['billing', 'parties', 'products']),
         createdAt: user.createdAt,
         updatedAt: user.updatedAt
       }
@@ -49,7 +52,7 @@ export async function PUT(
       return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
     }
 
-    const { name, phone, password, role, branch, isActive } = body;
+    const { name, phone, password, role, branch, isActive, allowedMenus } = body;
 
     if (name && typeof name === 'string' && name.trim()) {
       user.name = name.trim();
@@ -87,6 +90,10 @@ export async function PUT(
       user.isActive = isActive;
     }
 
+    if (Array.isArray(allowedMenus)) {
+      user.allowedMenus = allowedMenus.filter((m: string) => ALL_MENU_IDS.includes(m as typeof ALL_MENU_IDS[number]));
+    }
+
     // If new password provided, hash and update
     if (password && typeof password === 'string' && password.trim().length > 0) {
       if (password.length < 4) {
@@ -110,6 +117,7 @@ export async function PUT(
         role: user.role,
         branch: user.branch,
         isActive: user.isActive,
+        allowedMenus: user.allowedMenus,
         updatedAt: user.updatedAt
       }
     });
