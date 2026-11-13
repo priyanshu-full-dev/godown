@@ -46,3 +46,4 @@ export default function PartiesPageContainer() {
 
   return <PartiesView initialParties={parties} />;
 }
+

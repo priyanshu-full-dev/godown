@@ -35,3 +35,4 @@ const PartySchema: Schema = new Schema(
 
 export const PartyModel: Model<IParty> =
   mongoose.models.Party || mongoose.model<IParty>('Party', PartySchema);
+
