@@ -46,3 +46,4 @@ export default function SalesPersonsPageContainer() {
 
   return <SalesPersonsView initialSalesPersons={salesPersons} />;
 }
+

@@ -37,13 +37,12 @@ interface ChallanPrintPreviewProps {
   challan: ChallanPrintData;
   allChallans?: ChallanPrintData[];
   onClose?: () => void;
-  pinkTheme?: boolean;
 }
 
 export const ChallanPrintDocument = forwardRef<
   HTMLDivElement,
-  { challan: ChallanPrintData; isPink?: boolean; copyLabel?: string }
->(({ challan, isPink = true, copyLabel }, ref) => {
+  { challan: ChallanPrintData; copyLabel?: string }
+>(({ challan, copyLabel }, ref) => {
   const totalPC = challan.totalPieces || challan.items.reduce((s, it) => s + (Number(it.pc) || 0), 0);
   const totalAmt =
     challan.totalAmount ||
@@ -65,11 +64,7 @@ export const ChallanPrintDocument = forwardRef<
   return (
     <div
       ref={ref}
-      className={`w-full max-w-[760px] mx-auto px-4 py-3 sm:px-5 sm:py-3.5 rounded border-2 font-sans transition-colors text-slate-900 ${
-        isPink
-          ? 'bg-[#ffdfea] text-slate-900 border-[#991b1b]/80'
-          : 'bg-white text-slate-900 border-slate-800'
-      }`}
+      className="w-full max-w-[760px] mx-auto px-4 py-3 sm:px-5 sm:py-3.5 rounded border-2 font-sans bg-white text-slate-900 border-slate-800 shadow-xs"
       style={{
         boxSizing: 'border-box'
       }}
@@ -241,10 +236,8 @@ ChallanPrintDocument.displayName = 'ChallanPrintDocument';
 export default function ChallanPrintPreview({
   challan,
   allChallans = [],
-  onClose,
-  pinkTheme = true
+  onClose
 }: ChallanPrintPreviewProps) {
-  const [isPink, setIsPink] = useState(pinkTheme);
   // 'single' = 1 compact half-A4 slip (default), 'two-up' = 2 slips on 1 A4
   const [printLayout, setPrintLayout] = useState<'single' | 'two-up'>('single');
   const [secondChallanId, setSecondChallanId] = useState<string>('duplicate');
@@ -318,19 +311,6 @@ export default function ChallanPrintPreview({
             </select>
           )}
 
-          {/* Color Scheme Toggle */}
-          <button
-            type="button"
-            onClick={() => setIsPink(!isPink)}
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
-              isPink
-                ? 'bg-pink-100 text-pink-800 border-pink-300'
-                : 'bg-white text-slate-800 border-slate-300'
-            }`}
-          >
-            {isPink ? '🌸 Pink' : '📄 White'}
-          </button>
-
           {/* Print / Save PDF Button */}
           <button
             type="button"
@@ -364,7 +344,6 @@ export default function ChallanPrintPreview({
           {/* Slip 1 (Top Half of A4) */}
           <ChallanPrintDocument
             challan={challan}
-            isPink={isPink}
             copyLabel={
               printLayout === 'two-up' && secondChallanId === 'duplicate'
                 ? 'Original Copy'
@@ -384,7 +363,6 @@ export default function ChallanPrintPreview({
 
               <ChallanPrintDocument
                 challan={secondChallan}
-                isPink={isPink}
                 copyLabel={
                   secondChallanId === 'duplicate' ? 'Party / Duplicate Copy' : undefined
                 }

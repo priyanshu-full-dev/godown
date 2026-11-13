@@ -25,3 +25,4 @@ const SalesPersonSchema: Schema = new Schema(
 
 export const SalesPersonModel: Model<ISalesPerson> =
   mongoose.models.SalesPerson || mongoose.model<ISalesPerson>('SalesPerson', SalesPersonSchema);
+

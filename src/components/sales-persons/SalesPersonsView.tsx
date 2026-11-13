@@ -547,3 +547,4 @@ export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsVi
     </div>
   );
 }
+
