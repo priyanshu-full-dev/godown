@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { 
   Users, 
@@ -19,6 +19,8 @@ import {
   CheckCircle2,
   ShieldCheck
 } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { SalesPersonItem } from '../sales-persons/SalesPersonsView';
 
 export interface PartyRecord {
   id: string;
@@ -41,8 +43,32 @@ interface PartiesViewProps {
 }
 
 export default function PartiesView({ initialParties }: PartiesViewProps) {
+  const { user } = useAuth();
   const [parties, setParties] = useState<PartyRecord[]>(initialParties);
+  const [salesPersonsList, setSalesPersonsList] = useState<SalesPersonItem[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
+
+  // Fetch sales persons for S.P. selection
+  useEffect(() => {
+    let isCancelled = false;
+    async function loadSP() {
+      try {
+        const res = await fetch('/api/sales-persons');
+        if (res.ok) {
+          const data = await res.json();
+          if (!isCancelled && data.success && Array.isArray(data.data)) {
+            setSalesPersonsList(data.data);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load sales persons in Parties:', err);
+      }
+    }
+    loadSP();
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
 
   // Modal State for Add / Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -74,8 +100,8 @@ export default function PartiesView({ initialParties }: PartiesViewProps) {
     setEditingParty(null);
     setFormPartyName('');
     setFormMobileNo('');
-    setFormDispatchPerson('');
-    setFormSalesPerson('');
+    setFormDispatchPerson(user?.name || '');
+    setFormSalesPerson(salesPersonsList[0]?.name || '');
     setFormVehicleNo('');
     setFormFreight('');
     setFormDelivery('');
@@ -569,9 +595,14 @@ export default function PartiesView({ initialParties }: PartiesViewProps) {
               {/* Row 3: D.P. & S.P. */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">
-                    D.P. (Dispatch Person)
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-text-secondary">
+                      D.P. (Dispatch Person)
+                    </label>
+                    <span className="text-[0.65rem] text-emerald-500 font-medium">
+                      Auto: {user?.name || 'Logged-in user'}
+                    </span>
+                  </div>
                   <input
                     type="text"
                     value={formDispatchPerson}
@@ -582,16 +613,33 @@ export default function PartiesView({ initialParties }: PartiesViewProps) {
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">
-                    S.P. (Sales Person)
-                  </label>
-                  <input
-                    type="text"
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-text-secondary">
+                      S.P. (Sales Person)
+                    </label>
+                    <Link
+                      href="/sales-persons"
+                      target="_blank"
+                      className="text-[0.68rem] text-text-muted hover:text-blue-500 font-semibold transition-colors"
+                    >
+                      + Manage S.P.
+                    </Link>
+                  </div>
+                  <select
                     value={formSalesPerson}
                     onChange={(e) => setFormSalesPerson(e.target.value)}
-                    placeholder="e.g. Tehseen Sir / Pushpranjan Sir"
-                    className="glass-input text-xs font-medium py-2 rounded-xl"
-                  />
+                    className="glass-input text-xs font-medium py-2 rounded-xl bg-bg-secondary cursor-pointer"
+                  >
+                    <option value="">-- Select Sales Person (S.P.) --</option>
+                    {salesPersonsList.map((sp) => (
+                      <option key={sp.id} value={sp.name}>
+                        {sp.name} {sp.phone ? `(${sp.phone})` : ''}
+                      </option>
+                    ))}
+                    {formSalesPerson && !salesPersonsList.some(s => s.name === formSalesPerson) && (
+                      <option value={formSalesPerson}>{formSalesPerson}</option>
+                    )}
+                  </select>
                 </div>
               </div>
 

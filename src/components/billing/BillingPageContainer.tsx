@@ -4,6 +4,7 @@ import React, { useState, useEffect, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import BillingView, { ChallanRecord } from './BillingView';
 import { PartyRecord } from '@/components/parties/PartiesView';
+import { SalesPersonItem } from '@/components/sales-persons/SalesPersonsView';
 import { Product } from '@/lib/data';
 
 function BillingContent() {
@@ -13,6 +14,7 @@ function BillingContent() {
   const [challans, setChallans] = useState<ChallanRecord[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [parties, setParties] = useState<PartyRecord[]>([]);
+  const [salesPersons, setSalesPersons] = useState<SalesPersonItem[]>([]);
   const [nextChallanNo, setNextChallanNo] = useState<string>('1');
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
@@ -21,10 +23,11 @@ function BillingContent() {
 
     async function loadData() {
       try {
-        const [challansRes, productsRes, partiesRes] = await Promise.allSettled([
+        const [challansRes, productsRes, partiesRes, spRes] = await Promise.allSettled([
           fetch('/api/challans'),
           fetch('/api/products'),
-          fetch('/api/parties')
+          fetch('/api/parties'),
+          fetch('/api/sales-persons')
         ]);
 
         if (challansRes.status === 'fulfilled') {
@@ -48,6 +51,13 @@ function BillingContent() {
           const partData = await partiesRes.value.json();
           if (!isCancelled && partData.success && Array.isArray(partData.data)) {
             setParties(partData.data);
+          }
+        }
+
+        if (spRes.status === 'fulfilled') {
+          const spData = await spRes.value.json();
+          if (!isCancelled && spData.success && Array.isArray(spData.data)) {
+            setSalesPersons(spData.data);
           }
         }
       } catch (err) {
@@ -80,6 +90,7 @@ function BillingContent() {
       initialChallans={challans}
       products={products}
       parties={parties}
+      salesPersons={salesPersons}
       nextChallanNo={nextChallanNo}
       preselectedPartyName={preselectedPartyName}
     />

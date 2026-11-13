@@ -42,6 +42,7 @@ interface UsersViewProps {
 export const MENU_DEFINITIONS = [
   { id: 'billing', label: 'Billing & Challan', desc: 'Create, search and print delivery challans' },
   { id: 'parties', label: 'Parties', desc: 'Customer, dealer & transport directory' },
+  { id: 'sales-persons', label: 'Sales Persons', desc: 'Sales representatives selectable on Challans' },
   { id: 'products', label: 'Products', desc: 'Warehouse catalog, categories and inventory' },
   { id: 'attendance', label: 'Attendance', desc: 'Employee attendance, shifts and roster' },
   { id: 'users', label: 'Users & Logins', desc: 'Create and manage user login accounts' },

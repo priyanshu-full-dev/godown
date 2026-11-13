@@ -15,7 +15,8 @@ import {
   LogOut,
   FileText,
   Users,
-  UserCog
+  UserCog,
+  UserCheck2
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
@@ -35,6 +36,7 @@ interface AppLayoutProps {
 export const NAV_ITEMS: NavigationItem[] = [
   { id: 'billing', label: 'Billing & Challan', icon: FileText, href: '/billing' },
   { id: 'parties', label: 'Parties', icon: Users, href: '/parties' },
+  { id: 'sales-persons', label: 'Sales Persons', icon: UserCheck2, href: '/sales-persons' },
   { id: 'products', label: 'Products', icon: Package, href: '/products' },
   { id: 'attendance', label: 'Employee Attendance', icon: UserCheck, href: '/attendance' },
   { id: 'users', label: 'Users', icon: UserCog, href: '/users' },
@@ -64,6 +66,7 @@ export default function AppLayout({
     if (pathname) {
       if (pathname.startsWith('/billing')) return 'billing';
       if (pathname.startsWith('/parties')) return 'parties';
+      if (pathname.startsWith('/sales-persons')) return 'sales-persons';
       if (pathname.startsWith('/products')) return 'products';
       if (pathname.startsWith('/attendance')) return 'attendance';
       if (pathname.startsWith('/users')) return 'users';

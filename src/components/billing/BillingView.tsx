@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { Product } from '@/lib/data';
 import { PartyRecord } from '../parties/PartiesView';
+import { SalesPersonItem } from '../sales-persons/SalesPersonsView';
+import { useAuth } from '@/context/AuthContext';
 import ChallanPrintPreview, { ChallanPrintData } from './ChallanPrintPreview';
 
 export interface ChallanRecord extends ChallanPrintData {
@@ -33,6 +35,7 @@ interface BillingViewProps {
   initialChallans?: ChallanRecord[];
   products: Product[];
   parties?: PartyRecord[];
+  salesPersons?: SalesPersonItem[];
   nextChallanNo?: string;
   preselectedPartyName?: string;
 }
@@ -52,11 +55,14 @@ export default function BillingView({
   initialChallans = [],
   products = [],
   parties = [],
+  salesPersons = [],
   nextChallanNo = '1',
   preselectedPartyName = ''
 }: BillingViewProps) {
+  const { user } = useAuth();
   const [challans, setChallans] = useState<ChallanRecord[]>(initialChallans);
   const [partiesList, setPartiesList] = useState<PartyRecord[]>(parties);
+  const [salesPersonsList, setSalesPersonsList] = useState<SalesPersonItem[]>(salesPersons);
   const [selectedPartyId, setSelectedPartyId] = useState<string>('');
   const [savePartyToDirectory, setSavePartyToDirectory] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -99,6 +105,14 @@ export default function BillingView({
       setPartiesList(parties);
     }
   }, [parties]);
+
+  // Sync salesPersons prop when updated
+  useEffect(() => {
+    if (salesPersons && salesPersons.length > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSalesPersonsList(salesPersons);
+    }
+  }, [salesPersons]);
 
   // Pre-fill if redirected with ?partyName=
   useEffect(() => {
@@ -154,8 +168,8 @@ export default function BillingView({
     const year = String(d.getFullYear()).slice(-2);
     setFormDate(`${day}.${month}.${year}`);
     setFormPartyName('');
-    setFormDispatchPerson('');
-    setFormSalesPerson('');
+    setFormDispatchPerson(user?.name || '');
+    setFormSalesPerson(salesPersonsList[0]?.name || '');
     setFormMobileNo('');
     setFormVehicleNo('');
     setFormFreight('Paid by Party');
@@ -746,7 +760,12 @@ export default function BillingView({
               {/* Row 3: D.P. (Dispatch Person), S.P. (Sales Person) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">D.P. (Dispatch Person)</label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-text-secondary">D.P. (Dispatch Person)</label>
+                    <span className="text-[0.65rem] text-emerald-500 font-medium">
+                      Auto: {user?.name || 'Logged-in user'}
+                    </span>
+                  </div>
                   <input
                     type="text"
                     value={formDispatchPerson}
@@ -757,14 +776,31 @@ export default function BillingView({
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">S.P. (Sales Person)</label>
-                  <input
-                    type="text"
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-text-secondary">S.P. (Sales Person)</label>
+                    <Link
+                      href="/sales-persons"
+                      target="_blank"
+                      className="text-[0.68rem] text-text-muted hover:text-blue-500 font-semibold transition-colors"
+                    >
+                      + Manage S.P.
+                    </Link>
+                  </div>
+                  <select
                     value={formSalesPerson}
                     onChange={(e) => setFormSalesPerson(e.target.value)}
-                    placeholder="e.g. Tehseen Sir / Pushpranjan Sir"
-                    className="glass-input text-xs font-medium py-2 rounded-xl"
-                  />
+                    className="glass-input text-xs font-medium py-2 rounded-xl bg-bg-secondary cursor-pointer"
+                  >
+                    <option value="">-- Select Sales Person (S.P.) --</option>
+                    {salesPersonsList.map((sp) => (
+                      <option key={sp.id} value={sp.name}>
+                        {sp.name} {sp.phone ? `(${sp.phone})` : ''}
+                      </option>
+                    ))}
+                    {formSalesPerson && !salesPersonsList.some(s => s.name === formSalesPerson) && (
+                      <option value={formSalesPerson}>{formSalesPerson}</option>
+                    )}
+                  </select>
                 </div>
               </div>
 

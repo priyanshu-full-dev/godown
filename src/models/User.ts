@@ -2,7 +2,7 @@ import mongoose, { Schema, Document, Model } from 'mongoose';
 
 export type UserRole = 'admin' | 'manager' | 'staff';
 
-export const ALL_MENU_IDS = ['billing', 'parties', 'products', 'attendance', 'users'] as const;
+export const ALL_MENU_IDS = ['billing', 'parties', 'sales-persons', 'products', 'attendance', 'users'] as const;
 export type MenuId = typeof ALL_MENU_IDS[number];
 
 export interface IUser extends Document {
@@ -50,7 +50,7 @@ const UserSchema: Schema = new Schema(
     },
     allowedMenus: {
       type: [String],
-      default: ['billing', 'parties', 'products', 'attendance', 'users']
+      default: ['billing', 'parties', 'sales-persons', 'products', 'attendance', 'users']
     }
   },
   {
