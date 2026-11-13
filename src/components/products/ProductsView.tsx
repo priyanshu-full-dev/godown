@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { 
   Package, 
@@ -19,9 +19,24 @@ import {
   Boxes,
   Palette,
   Maximize2,
-  FolderPlus
+  FolderPlus,
+  FileText,
+  Minus,
+  ArrowRight
 } from 'lucide-react';
 import { Product, CategoryItem } from '../../lib/data';
+
+export interface StagedChallanItem {
+  id: string;
+  productId: string;
+  name: string;
+  code: string;
+  size: string;
+  grade: string;
+  batch?: string;
+  rate: number;
+  pc: number;
+}
 
 interface ProductsViewProps {
   products: Product[];
@@ -411,6 +426,156 @@ export default function ProductsView({
 
   // Color filter within expanded drawer
   const [colorFilterTerm, setColorFilterTerm] = useState('');
+
+  // Staged Challan Items for Quick Add to Challan
+  const [stagedChallanItems, setStagedChallanItems] = useState<StagedChallanItem[]>([]);
+
+  // Sync staged items from localStorage on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('godown_staged_challan_items');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          // eslint-disable-next-line react-hooks/set-state-in-effect
+          setStagedChallanItems(parsed);
+        }
+      }
+    } catch (e) {
+      console.error('Error reading staged challan items:', e);
+    }
+  }, []);
+
+  const updateStagedItems = (items: StagedChallanItem[]) => {
+    setStagedChallanItems(items);
+    if (items.length > 0) {
+      localStorage.setItem('godown_staged_challan_items', JSON.stringify(items));
+    } else {
+      localStorage.removeItem('godown_staged_challan_items');
+    }
+  };
+
+  // Quick Variation Picker Modal for products with multiple colors/sizes
+  const [quickPickerProduct, setQuickPickerProduct] = useState<Product | null>(null);
+  const [quickPickerSelectedColor, setQuickPickerSelectedColor] = useState<string>('');
+  const [quickPickerSelectedSize, setQuickPickerSelectedSize] = useState<string>('');
+  const [quickPickerQty, setQuickPickerQty] = useState<number>(1);
+
+  const handleAddToChallan = (
+    p: Product,
+    custom?: { code?: string; size?: string; grade?: string; rate?: number },
+    quantity = 1
+  ) => {
+    const code = (custom?.code || p.code || p.name).trim();
+    const productSizes = (p.sizes && p.sizes.length > 0)
+      ? p.sizes
+      : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : ['8x4']);
+    const size = (custom?.size || productSizes[0] || '8x4').trim();
+    const grade = (custom?.grade || p.category || 'classic').trim();
+    const rate = custom?.rate !== undefined ? custom.rate : (p.unitPrice || 0);
+
+    const itemId = `${p.id || code}-${code}-${size}-${grade}`;
+
+    const existingIdx = stagedChallanItems.findIndex(
+      it => it.id === itemId || (it.code.toLowerCase() === code.toLowerCase() && it.size === size && it.grade === grade)
+    );
+
+    let updated: StagedChallanItem[];
+    if (existingIdx >= 0) {
+      updated = [...stagedChallanItems];
+      updated[existingIdx] = {
+        ...updated[existingIdx],
+        pc: updated[existingIdx].pc + quantity
+      };
+    } else {
+      const newItem: StagedChallanItem = {
+        id: itemId,
+        productId: p.id || '',
+        name: p.name,
+        code,
+        size,
+        grade,
+        batch: '',
+        rate,
+        pc: quantity
+      };
+      updated = [...stagedChallanItems, newItem];
+    }
+
+    updateStagedItems(updated);
+  };
+
+  // Outer row +Challan click:
+  // If product has variations (colors or multiple sizes), prompt with a 3-second picker.
+  // If uniform (no colors or 1 size), add immediately.
+  const handleOuterAddToChallan = (p: Product) => {
+    const productSizes = (p.sizes && p.sizes.length > 0)
+      ? p.sizes
+      : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
+    const productColors = p.colors || [];
+
+    if (productColors.length > 0 || productSizes.length > 1) {
+      setQuickPickerProduct(p);
+      setQuickPickerSelectedColor(productColors[0] || '');
+      setQuickPickerSelectedSize(productSizes[0] || '8x4');
+      setQuickPickerQty(1);
+    } else {
+      handleAddToChallan(p);
+    }
+  };
+
+  const handleConfirmQuickPicker = () => {
+    if (!quickPickerProduct) return;
+    const p = quickPickerProduct;
+    const productColors = p.colors || [];
+    let code = p.code || p.name;
+    let grade = p.category || 'classic';
+
+    if (quickPickerSelectedColor) {
+      const colorInfo = parseColorAndCode(quickPickerSelectedColor);
+      const origIdx = productColors.indexOf(quickPickerSelectedColor);
+      const shadeCode = colorInfo.code || `SH-${String((origIdx >= 0 ? origIdx : 0) + 1).padStart(2, '0')}`;
+      code = shadeCode;
+      grade = `${colorInfo.name} (${p.category || 'classic'})`;
+    }
+
+    const size = quickPickerSelectedSize || '8x4';
+
+    handleAddToChallan(p, {
+      code,
+      size,
+      grade,
+      rate: p.unitPrice || 0
+    }, quickPickerQty);
+
+    setQuickPickerProduct(null);
+  };
+
+  const handleUpdateStagedQuantity = (index: number, delta: number) => {
+    const updated = [...stagedChallanItems];
+    const newPc = updated[index].pc + delta;
+    if (newPc <= 0) {
+      updated.splice(index, 1);
+    } else {
+      updated[index] = { ...updated[index], pc: newPc };
+    }
+    updateStagedItems(updated);
+  };
+
+  const handleRemoveStagedItem = (index: number) => {
+    const updated = stagedChallanItems.filter((_, idx) => idx !== index);
+    updateStagedItems(updated);
+  };
+
+  const handleClearStagedItems = () => {
+    updateStagedItems([]);
+  };
+
+  const handleProceedToChallan = () => {
+    if (stagedChallanItems.length === 0) return;
+    localStorage.setItem('godown_staged_challan_items', JSON.stringify(stagedChallanItems));
+    router.push('/billing');
+  };
 
   // Group products by category
   const categoryStats = useMemo(() => {
@@ -914,12 +1079,13 @@ export default function ProductsView({
                     ))}
                     <th className="py-2.5 px-3 text-right min-w-[80px]">Total ({unitLabel})</th>
                     <th className="py-2.5 px-3 text-right min-w-[80px]">Value (₹)</th>
+                    <th className="py-2.5 px-3 text-right min-w-[90px]">Challan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-glass-border/30">
                   {displayedColors.length === 0 ? (
                     <tr>
-                      <td colSpan={productSizes.length + 3} className="py-4 text-center text-text-muted text-xs">
+                      <td colSpan={productSizes.length + 4} className="py-4 text-center text-text-muted text-xs">
                         No color matching &quot;{colorFilterTerm}&quot; found
                       </td>
                     </tr>
@@ -990,6 +1156,25 @@ export default function ProductsView({
                           <td className="py-2 px-3 text-right font-mono font-semibold text-text-secondary text-xs">
                             ₹{colorValuation.toLocaleString('en-IN')}
                           </td>
+
+                          <td className="py-2 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAddToChallan(p, {
+                                  code: colorCode,
+                                  grade: `${colorInfo.name} (${p.category || 'classic'})`,
+                                  size: productSizes[0] || '8x4'
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/15 hover:bg-blue-600 text-blue-500 dark:text-blue-400 hover:text-white border border-blue-500/25 text-[0.68rem] font-bold cursor-pointer transition-all shadow-2xs"
+                              title={`Add ${colorInfo.name} (${colorCode}) to Challan`}
+                            >
+                              <Plus size={11} />
+                              <span>+ Challan</span>
+                            </button>
+                          </td>
                         </tr>
                       );
                     })
@@ -1018,6 +1203,7 @@ export default function ProductsView({
                     <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
                       ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
                     </td>
+                    <td className="py-2.5 px-3"></td>
                   </tr>
                 </tfoot>
               </table>
@@ -1033,6 +1219,7 @@ export default function ProductsView({
                     <th className="py-2.5 px-3 min-w-[130px]">Size / Dimension</th>
                     <th className="py-2.5 px-3 text-center min-w-[130px]">Available Stock ({unitLabel})</th>
                     <th className="py-2.5 px-3 text-right min-w-[90px]">Value (₹)</th>
+                    <th className="py-2.5 px-3 text-right min-w-[90px]">Challan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-glass-border/30">
@@ -1055,6 +1242,20 @@ export default function ProductsView({
                         <td className="py-2.5 px-3 text-right font-mono font-semibold text-text-secondary text-xs">
                           ₹{szValue.toLocaleString('en-IN')}
                         </td>
+                        <td className="py-2.5 px-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleAddToChallan(p, { size: sz });
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/15 hover:bg-blue-600 text-blue-500 dark:text-blue-400 hover:text-white border border-blue-500/25 text-[0.68rem] font-bold cursor-pointer transition-all shadow-2xs"
+                            title={`Add ${sz} to Challan`}
+                          >
+                            <Plus size={11} />
+                            <span>+ Challan</span>
+                          </button>
+                        </td>
                       </tr>
                     );
                   })}
@@ -1068,6 +1269,7 @@ export default function ProductsView({
                     <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
                       ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
                     </td>
+                    <td className="py-2.5 px-3"></td>
                   </tr>
                 </tfoot>
               </table>
@@ -1096,6 +1298,17 @@ export default function ProductsView({
                   ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
                 </span>
               </div>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleAddToChallan(p);
+                }}
+                className="btn-primary py-1.5 px-3 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs"
+              >
+                <Plus size={12} />
+                <span>+ Challan</span>
+              </button>
             </div>
           </div>
         )}
@@ -1687,6 +1900,18 @@ export default function ProductsView({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
+                                    handleOuterAddToChallan(p);
+                                  }}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600/10 hover:bg-blue-600 text-blue-500 hover:text-white border border-blue-500/20 text-xs font-bold transition-all cursor-pointer shadow-2xs mr-1"
+                                  title={`Add ${p.name} to Challan`}
+                                >
+                                  <Plus size={13} />
+                                  <span>Challan</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
                                     handleOpenEdit(p);
                                   }}
                                   className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
@@ -1806,6 +2031,15 @@ export default function ProductsView({
 
                           {/* Quick Edit & Delete Actions */}
                           <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => handleOuterAddToChallan(p)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600/10 hover:bg-blue-600 text-blue-500 hover:text-white border border-blue-500/25 text-[0.68rem] font-bold cursor-pointer transition-all mr-0.5"
+                              title={`Add ${p.name} to Challan`}
+                            >
+                              <Plus size={11} />
+                              <span>Challan</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => handleOpenEdit(p)}
@@ -2537,6 +2771,257 @@ export default function ProductsView({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* QUICK VARIATION PICKER MODAL (When clicking + Challan on an item with colors/sizes) */}
+      {quickPickerProduct && (
+        <div 
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setQuickPickerProduct(null)}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-bg-secondary border border-glass-border rounded-2xl p-5 shadow-2xl flex flex-col gap-4 text-left"
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between pb-3 border-b border-glass-border">
+              <div>
+                <span className="text-[0.65rem] font-bold text-blue-500 uppercase tracking-wider">
+                  Add to Challan
+                </span>
+                <h3 className="font-bold text-sm sm:text-base text-text-primary mt-0.5">
+                  {quickPickerProduct.name}
+                </h3>
+                <p className="text-[0.68rem] text-text-muted font-mono mt-0.5">
+                  SKU: {quickPickerProduct.code} • Rate: ₹{quickPickerProduct.unitPrice.toLocaleString('en-IN')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickPickerProduct(null)}
+                className="p-1 rounded-lg text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Variation Selection Form */}
+            <div className="flex flex-col gap-3.5">
+              {/* Color / Shade Selection (if product has colors) */}
+              {quickPickerProduct.colors && quickPickerProduct.colors.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-text-secondary flex items-center gap-1.5">
+                      <Palette size={13} className="text-blue-500" />
+                      <span>Select Color / Shade *</span>
+                    </label>
+                    <span className="text-[0.65rem] text-text-muted">
+                      {quickPickerProduct.colors.length} Available
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                    {quickPickerProduct.colors.map((colorName, cIdx) => {
+                      const colStyle = getColorStyle(colorName);
+                      const colInfo = parseColorAndCode(colorName);
+                      const shadeCode = colInfo.code || `SH-${String(cIdx + 1).padStart(2, '0')}`;
+                      const isSelected = quickPickerSelectedColor === colorName;
+
+                      return (
+                        <button
+                          key={colorName}
+                          type="button"
+                          onClick={() => setQuickPickerSelectedColor(colorName)}
+                          className={`flex items-center gap-2 p-2 rounded-xl border text-left cursor-pointer transition-all ${
+                            isSelected
+                              ? 'bg-blue-600/15 border-blue-500 text-text-primary shadow-xs'
+                              : 'bg-bg-tertiary/60 border-glass-border text-text-muted hover:text-text-primary hover:border-glass-border-hover'
+                          }`}
+                        >
+                          <span 
+                            style={{ backgroundColor: colStyle.backgroundColor }}
+                            className={`w-4 h-4 rounded-full shadow-xs shrink-0 ${colStyle.className}`}
+                          />
+                          <div className="flex flex-col min-w-0">
+                            <span className="text-xs font-semibold truncate leading-tight">
+                              {colInfo.name}
+                            </span>
+                            <span className="text-[0.62rem] font-mono font-bold text-blue-500 dark:text-blue-400 mt-0.5">
+                              {shadeCode}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Size Selection */}
+              {(() => {
+                const availableSizes = (quickPickerProduct.sizes && quickPickerProduct.sizes.length > 0)
+                  ? quickPickerProduct.sizes
+                  : (quickPickerProduct.size ? quickPickerProduct.size.split(',').map(s => s.trim()).filter(Boolean) : ['8x4']);
+
+                return (
+                  <div className="flex flex-col gap-1.5">
+                    <label className="text-xs font-semibold text-text-secondary flex items-center gap-1.5">
+                      <Maximize2 size={13} className="text-blue-500" />
+                      <span>Select Size *</span>
+                    </label>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {availableSizes.map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => setQuickPickerSelectedSize(sz)}
+                          className={`py-1.5 px-3 rounded-xl font-mono text-xs font-bold border cursor-pointer transition-all ${
+                            quickPickerSelectedSize === sz
+                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                              : 'bg-bg-tertiary border-glass-border text-text-muted hover:text-text-primary'
+                          }`}
+                        >
+                          {sz}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Quantity (PC) Stepper */}
+              <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-bg-tertiary border border-glass-border">
+                <span className="text-xs font-semibold text-text-primary">
+                  Quantity (Pieces):
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setQuickPickerQty(prev => Math.max(1, prev - 1))}
+                    className="w-8 h-8 rounded-lg bg-bg-secondary hover:bg-white/10 text-text-primary flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <Minus size={13} />
+                  </button>
+                  <span className="font-mono font-extrabold text-sm text-emerald-500 w-8 text-center">
+                    {quickPickerQty}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setQuickPickerQty(prev => prev + 1)}
+                    className="w-8 h-8 rounded-lg bg-bg-secondary hover:bg-white/10 text-text-primary flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Submit Actions */}
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-glass-border">
+              <button
+                type="button"
+                onClick={() => setQuickPickerProduct(null)}
+                className="px-3 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmQuickPicker}
+                className="btn-primary py-2 px-5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-md bg-blue-600 hover:bg-blue-500 text-white"
+              >
+                <Plus size={14} />
+                <span>Add to Challan ({quickPickerQty} PC)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* STICKY BOTTOM BAR FOR CHALLAN DISPATCH */}
+      {stagedChallanItems.length > 0 && (
+        <div className="fixed bottom-3 sm:bottom-4 left-3 right-3 lg:left-[276px] lg:right-6 z-40 animate-in slide-in-from-bottom duration-300">
+          <div className="bg-slate-900/95 dark:bg-slate-900/95 text-white border border-blue-500/40 rounded-2xl p-3 sm:p-4 shadow-2xl backdrop-blur-md flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+            {/* Left: Summary and Item Chips */}
+            <div className="flex items-center gap-3 overflow-hidden">
+              <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 flex items-center justify-center shrink-0">
+                <FileText size={20} />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-xs sm:text-sm text-white">
+                    {stagedChallanItems.length} {stagedChallanItems.length === 1 ? 'Product' : 'Products'} Added to Challan
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono font-bold text-xs border border-emerald-500/30">
+                    {stagedChallanItems.reduce((sum, it) => sum + it.pc, 0)} PC
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 mt-1 overflow-x-auto py-0.5 scrollbar-none">
+                  {stagedChallanItems.slice(0, 4).map((it, idx) => (
+                    <span 
+                      key={it.id || idx} 
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white/10 text-[0.65rem] font-mono text-slate-200 border border-white/10 whitespace-nowrap"
+                    >
+                      <span className="font-bold">{it.code}</span>
+                      <span className="text-slate-400 text-[0.6rem]">({it.size})</span>
+                      <div className="flex items-center gap-0.5 bg-black/40 rounded px-1">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStagedQuantity(idx, -1)}
+                          className="hover:text-blue-400 text-slate-400 cursor-pointer"
+                          title="Decrease"
+                        >
+                          <Minus size={9} />
+                        </button>
+                        <span className="text-emerald-400 font-bold px-0.5">{it.pc}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateStagedQuantity(idx, 1)}
+                          className="hover:text-blue-400 text-slate-400 cursor-pointer"
+                          title="Increase"
+                        >
+                          <Plus size={9} />
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveStagedItem(idx)}
+                        className="hover:text-rose-400 text-slate-400 cursor-pointer ml-0.5"
+                        title="Remove item"
+                      >
+                        <X size={10} />
+                      </button>
+                    </span>
+                  ))}
+                  {stagedChallanItems.length > 4 && (
+                    <span className="text-[0.65rem] text-slate-400 font-medium whitespace-nowrap">
+                      +{stagedChallanItems.length - 4} more
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Actions */}
+            <div className="flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleClearStagedItems}
+                className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={handleProceedToChallan}
+                className="btn-primary py-2.5 px-5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shadow-lg bg-blue-600 hover:bg-blue-500 text-white"
+              >
+                <span>Create Challan</span>
+                <ArrowRight size={15} />
+              </button>
+            </div>
           </div>
         </div>
       )}

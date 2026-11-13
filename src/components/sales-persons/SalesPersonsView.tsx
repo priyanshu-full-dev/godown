@@ -13,8 +13,19 @@ import {
   AlertCircle, 
   CheckCircle2, 
   User as UserIcon,
-  Briefcase
+  Briefcase,
+  TrendingUp,
+  FileText,
+  Printer,
+  ChevronRight,
+  LayoutGrid,
+  List,
+  Calendar,
+  Package,
+  IndianRupee
 } from 'lucide-react';
+import { ChallanRecord } from '../billing/BillingView';
+import ChallanPrintPreview from '../billing/ChallanPrintPreview';
 
 export interface SalesPersonItem {
   id: string;
@@ -29,13 +40,24 @@ export interface SalesPersonItem {
 
 interface SalesPersonsViewProps {
   initialSalesPersons: SalesPersonItem[];
+  initialChallans?: ChallanRecord[];
 }
 
-export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsViewProps) {
+export default function SalesPersonsView({ 
+  initialSalesPersons,
+  initialChallans = []
+}: SalesPersonsViewProps) {
   const [salesPersons, setSalesPersons] = useState<SalesPersonItem[]>(initialSalesPersons);
+  const [challans] = useState<ChallanRecord[]>(initialChallans);
   const [searchTerm, setSearchTerm] = useState('');
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
-  // Modal State
+  // Selected Sales Person for Sales History Drawer / Modal
+  const [selectedSalesPerson, setSelectedSalesPerson] = useState<SalesPersonItem | null>(null);
+  const [salesSearchTerm, setSalesSearchTerm] = useState('');
+  const [activePreviewChallan, setActivePreviewChallan] = useState<ChallanRecord | null>(null);
+
+  // Modal State for Add / Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<SalesPersonItem | null>(null);
 
@@ -112,6 +134,9 @@ export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsVi
         }
 
         setSalesPersons(prev => prev.map(s => s.id === editingItem.id ? data.data : s));
+        if (selectedSalesPerson?.id === editingItem.id) {
+          setSelectedSalesPerson(data.data);
+        }
         showToast(`Sales Person "${payload.name}" updated successfully`);
       } else {
         // CREATE
@@ -150,6 +175,9 @@ export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsVi
       const data = await res.json();
       if (res.ok && data.success) {
         setSalesPersons(prev => prev.filter(s => s.id !== id));
+        if (selectedSalesPerson?.id === id) {
+          setSelectedSalesPerson(null);
+        }
         showToast(`Sales Person "${name}" deleted`);
       } else {
         alert(data.error || 'Failed to delete sales person');
@@ -161,6 +189,61 @@ export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsVi
     }
   };
 
+  // Helper: compute sales & challans metrics per sales person
+  const getSalesPersonMetrics = useMemo(() => {
+    const metricsMap = new Map<string, { challansCount: number; totalPieces: number; totalRevenue: number; lastDate?: string }>();
+
+    salesPersons.forEach(sp => {
+      const spNameClean = (sp.name || '').trim().toLowerCase();
+      const spChallans = challans.filter(c => 
+        (c.salesPerson || '').trim().toLowerCase() === spNameClean
+      );
+
+      let totalPieces = 0;
+      let totalRevenue = 0;
+      let lastDate = '';
+
+      spChallans.forEach(c => {
+        const pc = Number(c.totalPieces) || 
+          (c.items ? c.items.reduce((sum, it) => sum + (Number(it.pc) || 0), 0) : 0);
+        totalPieces += pc;
+
+        const rev = Number(c.totalAmount) || 
+          (c.items ? c.items.reduce((sum, it) => sum + ((Number(it.rate) || 0) * (Number(it.pc) || 0)), 0) : 0);
+        totalRevenue += rev;
+
+        if (c.date && (!lastDate || new Date(c.date) > new Date(lastDate))) {
+          lastDate = c.date;
+        }
+      });
+
+      metricsMap.set(sp.id, {
+        challansCount: spChallans.length,
+        totalPieces,
+        totalRevenue,
+        lastDate
+      });
+    });
+
+    return metricsMap;
+  }, [salesPersons, challans]);
+
+  // Overall statistics
+  const totalCount = salesPersons.length;
+  const activeCount = salesPersons.filter(s => s.isActive !== false).length;
+  const totalDispatchedPiecesAll = useMemo(() => {
+    let total = 0;
+    getSalesPersonMetrics.forEach(m => { total += m.totalPieces; });
+    return total;
+  }, [getSalesPersonMetrics]);
+
+  const totalRevenueAll = useMemo(() => {
+    let total = 0;
+    getSalesPersonMetrics.forEach(m => { total += m.totalRevenue; });
+    return total;
+  }, [getSalesPersonMetrics]);
+
+  // Filtered sales persons
   const filtered = useMemo(() => {
     if (!searchTerm.trim()) return salesPersons;
     const lower = searchTerm.toLowerCase();
@@ -172,11 +255,35 @@ export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsVi
     );
   }, [salesPersons, searchTerm]);
 
-  const totalCount = salesPersons.length;
-  const activeCount = salesPersons.filter(s => s.isActive !== false).length;
+  // Challans for selected sales person
+  const selectedPersonChallans = useMemo(() => {
+    if (!selectedSalesPerson) return [];
+    const spNameClean = (selectedSalesPerson.name || '').trim().toLowerCase();
+    const list = challans.filter(c => 
+      (c.salesPerson || '').trim().toLowerCase() === spNameClean
+    );
+
+    if (!salesSearchTerm.trim()) return list;
+    const lower = salesSearchTerm.toLowerCase();
+    return list.filter(c => 
+      c.challanNo?.toLowerCase().includes(lower) ||
+      c.partyName?.toLowerCase().includes(lower) ||
+      c.items?.some(it => 
+        it.code?.toLowerCase().includes(lower) || 
+        it.grade?.toLowerCase().includes(lower) ||
+        it.size?.toLowerCase().includes(lower)
+      )
+    );
+  }, [selectedSalesPerson, challans, salesSearchTerm]);
+
+  // Metrics for currently selected person
+  const selectedPersonStats = useMemo(() => {
+    if (!selectedSalesPerson) return { challansCount: 0, totalPieces: 0, totalRevenue: 0 };
+    return getSalesPersonMetrics.get(selectedSalesPerson.id) || { challansCount: 0, totalPieces: 0, totalRevenue: 0 };
+  }, [selectedSalesPerson, getSalesPersonMetrics]);
 
   return (
-    <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-12">
+    <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-16">
       {/* Toast Notification */}
       {successToast && (
         <div className="fixed top-5 right-5 z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-top-4 duration-200">
@@ -196,7 +303,7 @@ export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsVi
               Sales Persons (S.P.)
             </h1>
             <p className="text-xs text-text-muted mt-0.5">
-              Manage warehouse sales representatives selectable on Delivery Challans
+              Click any sales person card below to view their sales records, dispatched challans & analytics
             </p>
           </div>
         </div>
@@ -204,15 +311,16 @@ export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsVi
         <button
           type="button"
           onClick={handleOpenCreateModal}
-          className="btn-primary py-2 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-lg hover:shadow-xl transition-all"
+          className="btn-primary py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-lg hover:shadow-xl transition-all"
         >
           <Plus size={16} />
           <span>+ Add Sales Person</span>
         </button>
       </div>
 
-      {/* KPI Overview Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+      {/* Top 4 KPI Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {/* Representatives */}
         <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
             <Briefcase size={20} />
@@ -225,6 +333,7 @@ export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsVi
           </div>
         </div>
 
+        {/* Active Reps */}
         <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
             <CheckCircle2 size={20} />
@@ -237,170 +346,640 @@ export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsVi
           </div>
         </div>
 
+        {/* Total Pieces Dispatched */}
         <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
-            <Building2 size={20} />
+            <Package size={20} />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="text-[0.68rem] text-text-muted font-medium truncate">Primary Branch</span>
+            <span className="text-[0.68rem] text-text-muted font-medium truncate">Total Dispatched</span>
             <span className="text-lg sm:text-xl font-bold text-blue-500 leading-tight">
-              Delhi Hub
+              {totalDispatchedPiecesAll.toLocaleString('en-IN')} <span className="text-xs font-normal">PC</span>
+            </span>
+          </div>
+        </div>
+
+        {/* Total Revenue */}
+        <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center shrink-0">
+            <IndianRupee size={20} />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span className="text-[0.68rem] text-text-muted font-medium truncate">Total Sales Revenue</span>
+            <span className="text-lg sm:text-xl font-bold text-indigo-500 leading-tight">
+              ₹{totalRevenueAll.toLocaleString('en-IN')}
             </span>
           </div>
         </div>
       </div>
 
-      {/* Table Panel */}
-      <div className="glass-panel rounded-3xl border border-glass-border overflow-hidden shadow-lg flex flex-col">
+      {/* Control Bar: Search + View Switcher */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white/[0.02] p-2 rounded-2xl border border-glass-border">
         {/* Search */}
-        <div className="p-3.5 sm:p-4 border-b border-glass-border flex items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" size={15} />
-            <input
-              type="text"
-              placeholder="Search by Sales Person name or phone..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="glass-input pl-9 pr-8 py-2 rounded-xl text-xs font-medium w-full"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => setSearchTerm('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
-
-          <div className="text-xs text-text-muted font-medium">
-            Showing <span className="font-semibold text-text-primary">{filtered.length}</span> of {totalCount} Sales Persons
-          </div>
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" size={15} />
+          <input
+            type="text"
+            placeholder="Search Sales Person by name, phone or branch..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="glass-input !pl-10 pr-8 py-2 rounded-xl text-xs font-medium w-full"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[650px]">
-            <thead>
-              <tr className="border-b border-glass-border bg-white/[0.02] text-[0.68rem] uppercase tracking-wider font-semibold text-text-muted">
-                <th className="py-3 px-4">Sales Representative (S.P.)</th>
-                <th className="py-3 px-4">Mobile / Contact</th>
-                <th className="py-3 px-4">Branch</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-glass-border/40 text-xs">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-text-muted">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center text-text-muted">
-                        <UserIcon size={24} />
+        {/* View Mode Toggle & Count */}
+        <div className="flex items-center justify-between sm:justify-end gap-3 px-1">
+          <span className="text-xs text-text-muted font-medium">
+            Showing <span className="font-semibold text-text-primary">{filtered.length}</span> representatives
+          </span>
+
+          <div className="flex items-center bg-white/5 p-1 rounded-xl border border-glass-border">
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`p-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'cards'
+                  ? 'bg-amber-500 text-white shadow-md font-semibold'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Card View"
+            >
+              <LayoutGrid size={15} />
+              <span className="hidden md:inline">Cards</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`p-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-amber-500 text-white shadow-md font-semibold'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Table View"
+            >
+              <List size={15} />
+              <span className="hidden md:inline">Table</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* MAIN VIEW: CARDS (DEFAULT) */}
+      {viewMode === 'cards' ? (
+        filtered.length === 0 ? (
+          <div className="glass-panel p-12 rounded-3xl border border-glass-border text-center flex flex-col items-center justify-center gap-2">
+            <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center text-text-muted">
+              <UserIcon size={24} />
+            </div>
+            <span className="font-semibold text-sm text-text-primary">No Sales Persons Found</span>
+            <p className="text-xs text-text-muted max-w-sm">
+              {searchTerm
+                ? `No sales representative matches "${searchTerm}".`
+                : 'Click "+ Add Sales Person" to create your first sales representative.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filtered.map((sp) => {
+              const metrics = getSalesPersonMetrics.get(sp.id) || { challansCount: 0, totalPieces: 0, totalRevenue: 0 };
+              const initials = sp.name
+                .split(' ')
+                .map(w => w[0])
+                .slice(0, 2)
+                .join('')
+                .toUpperCase() || 'SP';
+
+              return (
+                <div
+                  key={sp.id}
+                  onClick={() => setSelectedSalesPerson(sp)}
+                  className="group relative glass-panel rounded-3xl p-5 border border-glass-border hover:border-amber-500/50 hover:shadow-xl hover:shadow-amber-500/5 transition-all duration-200 cursor-pointer flex flex-col justify-between overflow-hidden bg-gradient-to-b from-white/[0.03] to-transparent"
+                >
+                  {/* Accent Top Border Bar */}
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-600 opacity-60 group-hover:opacity-100 transition-opacity" />
+
+                  {/* Header Row */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-500/20 to-orange-500/30 text-amber-500 border border-amber-500/30 flex items-center justify-center font-bold text-base shadow-sm shrink-0 group-hover:scale-105 transition-transform">
+                        {initials}
                       </div>
-                      <span className="font-semibold text-sm text-text-primary">No Sales Persons Found</span>
-                      <p className="text-xs max-w-sm">
-                        {searchTerm
-                          ? `No sales representative matches "${searchTerm}".`
-                          : 'Click "+ Add Sales Person" to create your first sales representative.'}
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((sp) => (
-                  <tr
-                    key={sp.id}
-                    className="hover:bg-white/[0.02] transition-colors group"
-                  >
-                    {/* Name */}
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-8 h-8 rounded-full bg-amber-500/10 text-amber-500 flex items-center justify-center font-bold text-xs uppercase shrink-0">
-                          {sp.name.slice(0, 2)}
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="font-bold text-text-primary text-xs sm:text-sm">
+                      <div className="flex flex-col min-w-0">
+                        <div className="flex items-center gap-2">
+                          <h3 className="font-bold text-sm sm:text-base text-text-primary group-hover:text-amber-500 transition-colors truncate">
                             {sp.name}
-                          </span>
-                          {sp.notes && (
-                            <span className="text-[0.68rem] text-text-muted truncate max-w-xs">
-                              {sp.notes}
+                          </h3>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-[0.72rem] text-text-muted mt-0.5">
+                          <Building2 size={12} className="shrink-0" />
+                          <span>{sp.branch || 'Delhi Hub'}</span>
+                          <span>•</span>
+                          {sp.isActive !== false ? (
+                            <span className="text-emerald-500 font-semibold flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              Active
+                            </span>
+                          ) : (
+                            <span className="text-rose-500 font-semibold flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                              Inactive
                             </span>
                           )}
                         </div>
                       </div>
-                    </td>
+                    </div>
 
-                    {/* Phone */}
-                    <td className="py-3.5 px-4 font-mono font-medium">
+                    {/* Action buttons (Edit / Delete) */}
+                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(sp)}
+                        className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
+                        title="Edit Sales Person"
+                      >
+                        <Edit3 size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingId === sp.id}
+                        onClick={() => handleDelete(sp.id, sp.name)}
+                        className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors disabled:opacity-30"
+                        title="Delete Sales Person"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Phone / Notes snippet */}
+                  <div className="my-3.5 pt-3 border-t border-glass-border/40 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-1.5 text-text-secondary font-mono">
+                      <Phone size={13} className="text-text-muted shrink-0" />
                       {sp.phone ? (
-                        <a
-                          href={`tel:${sp.phone}`}
-                          className="flex items-center gap-1.5 text-blue-500 hover:underline"
-                        >
-                          <Phone size={13} className="shrink-0" />
-                          <span>{sp.phone}</span>
-                        </a>
+                        <span>{sp.phone}</span>
                       ) : (
-                        <span className="text-text-muted italic">—</span>
+                        <span className="text-text-muted italic text-[0.72rem]">No phone added</span>
                       )}
-                    </td>
+                    </div>
+                    {metrics.lastDate && (
+                      <span className="text-[0.68rem] text-text-muted flex items-center gap-1">
+                        <Calendar size={11} />
+                        {metrics.lastDate}
+                      </span>
+                    )}
+                  </div>
 
-                    {/* Branch */}
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-1.5 text-text-secondary">
-                        <Building2 size={13} className="shrink-0 text-text-muted" />
-                        <span className="font-medium">{sp.branch || 'Delhi'}</span>
-                      </div>
-                    </td>
+                  {/* 3 Metric Stats Box */}
+                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-2xl bg-white/[0.03] border border-glass-border/60">
+                    {/* Challans */}
+                    <div className="flex flex-col items-center justify-center p-1.5 text-center">
+                      <span className="text-[0.65rem] text-text-muted font-medium uppercase tracking-wider flex items-center gap-1">
+                        <FileText size={11} className="text-amber-500" />
+                        Challans
+                      </span>
+                      <span className="text-sm font-bold text-text-primary mt-0.5">
+                        {metrics.challansCount}
+                      </span>
+                    </div>
 
-                    {/* Status */}
-                    <td className="py-3.5 px-4">
-                      {sp.isActive !== false ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold text-[0.72rem]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                          <span>Active</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-rose-500 font-semibold text-[0.72rem]">
-                          <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                          <span>Inactive</span>
-                        </span>
-                      )}
-                    </td>
+                    {/* Pieces */}
+                    <div className="flex flex-col items-center justify-center p-1.5 text-center border-x border-glass-border/40">
+                      <span className="text-[0.65rem] text-text-muted font-medium uppercase tracking-wider flex items-center gap-1">
+                        <Package size={11} className="text-blue-500" />
+                        Pieces
+                      </span>
+                      <span className="text-sm font-bold text-blue-500 mt-0.5">
+                        {metrics.totalPieces.toLocaleString('en-IN')} <span className="text-[0.65rem] font-normal">PC</span>
+                      </span>
+                    </div>
 
-                    {/* Actions */}
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditModal(sp)}
-                          className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
-                          title="Edit Sales Person"
-                        >
-                          <Edit3 size={15} />
-                        </button>
+                    {/* Total Revenue */}
+                    <div className="flex flex-col items-center justify-center p-1.5 text-center">
+                      <span className="text-[0.65rem] text-text-muted font-medium uppercase tracking-wider flex items-center gap-1">
+                        <IndianRupee size={11} className="text-emerald-500" />
+                        Total Sale
+                      </span>
+                      <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                        ₹{metrics.totalRevenue >= 1000 ? `${(metrics.totalRevenue / 1000).toFixed(1)}k` : metrics.totalRevenue}
+                      </span>
+                    </div>
+                  </div>
 
-                        <button
-                          type="button"
-                          disabled={deletingId === sp.id}
-                          onClick={() => handleDelete(sp.id, sp.name)}
-                          className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors disabled:opacity-30"
-                          title="Delete Sales Person"
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
+                  {/* Click Callout Footer */}
+                  <div className="mt-4 pt-3 border-t border-glass-border/40 flex items-center justify-between text-xs font-semibold text-amber-500 group-hover:text-amber-400">
+                    <span className="flex items-center gap-1.5">
+                      <TrendingUp size={14} />
+                      View Sales & Challans History
+                    </span>
+                    <div className="w-6 h-6 rounded-full bg-amber-500/10 flex items-center justify-center group-hover:bg-amber-500 group-hover:text-white transition-all">
+                      <ChevronRight size={14} />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        /* TABLE VIEW (ALTERNATIVE) */
+        <div className="glass-panel rounded-3xl border border-glass-border overflow-hidden shadow-lg flex flex-col">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[700px]">
+              <thead>
+                <tr className="border-b border-glass-border bg-white/[0.02] text-[0.68rem] uppercase tracking-wider font-semibold text-text-muted">
+                  <th className="py-3 px-4">Sales Representative (S.P.)</th>
+                  <th className="py-3 px-4">Mobile / Contact</th>
+                  <th className="py-3 px-4">Branch</th>
+                  <th className="py-3 px-4 text-center">Challans</th>
+                  <th className="py-3 px-4 text-center">Dispatched (PC)</th>
+                  <th className="py-3 px-4 text-right">Total Sale (₹)</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-glass-border/40 text-xs">
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-12 text-center text-text-muted">
+                      No sales representatives found.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  filtered.map((sp) => {
+                    const metrics = getSalesPersonMetrics.get(sp.id) || { challansCount: 0, totalPieces: 0, totalRevenue: 0 };
+                    return (
+                      <tr
+                        key={sp.id}
+                        onClick={() => setSelectedSalesPerson(sp)}
+                        className="hover:bg-amber-500/[0.04] transition-colors cursor-pointer group"
+                      >
+                        {/* Name */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-amber-500/10 text-amber-500 flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                              {sp.name.slice(0, 2)}
+                            </div>
+                            <div className="flex flex-col">
+                              <span className="font-bold text-text-primary text-xs sm:text-sm group-hover:text-amber-500 transition-colors">
+                                {sp.name}
+                              </span>
+                              {sp.notes && (
+                                <span className="text-[0.68rem] text-text-muted truncate max-w-xs">
+                                  {sp.notes}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Phone */}
+                        <td className="py-3.5 px-4 font-mono font-medium">
+                          {sp.phone ? (
+                            <span className="flex items-center gap-1.5 text-text-secondary">
+                              <Phone size={12} className="shrink-0 text-text-muted" />
+                              {sp.phone}
+                            </span>
+                          ) : (
+                            <span className="text-text-muted italic">—</span>
+                          )}
+                        </td>
+
+                        {/* Branch */}
+                        <td className="py-3.5 px-4">
+                          <span className="font-medium text-text-secondary">{sp.branch || 'Delhi'}</span>
+                        </td>
+
+                        {/* Challans Count */}
+                        <td className="py-3.5 px-4 text-center">
+                          <span className="inline-block px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-500 font-bold text-xs">
+                            {metrics.challansCount}
+                          </span>
+                        </td>
+
+                        {/* Dispatched PC */}
+                        <td className="py-3.5 px-4 text-center font-semibold text-blue-500">
+                          {metrics.totalPieces.toLocaleString('en-IN')} PC
+                        </td>
+
+                        {/* Revenue */}
+                        <td className="py-3.5 px-4 text-right font-bold text-emerald-600 dark:text-emerald-400">
+                          ₹{metrics.totalRevenue.toLocaleString('en-IN')}
+                        </td>
+
+                        {/* Status */}
+                        <td className="py-3.5 px-4 text-center">
+                          {sp.isActive !== false ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold text-[0.72rem]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              Active
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-rose-500 font-semibold text-[0.72rem]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                              Inactive
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Actions */}
+                        <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(sp)}
+                              className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
+                              title="Edit Sales Person"
+                            >
+                              <Edit3 size={15} />
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={deletingId === sp.id}
+                              onClick={() => handleDelete(sp.id, sp.name)}
+                              className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors disabled:opacity-30"
+                              title="Delete Sales Person"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* SALES HISTORY DRAWER / MODAL FOR SELECTED SALES PERSON */}
+      {selectedSalesPerson && (
+        <div 
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-in fade-in duration-200"
+          onClick={() => {
+            setSelectedSalesPerson(null);
+            setSalesSearchTerm('');
+          }}
+        >
+          <div 
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-4xl bg-bg-secondary border border-glass-border rounded-3xl p-5 sm:p-7 shadow-2xl flex flex-col gap-5 max-h-[92vh] overflow-y-auto"
+          >
+            {/* Modal Header */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-glass-border gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center font-bold text-lg shrink-0">
+                  {selectedSalesPerson.name.slice(0, 2).toUpperCase()}
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="font-bold text-lg sm:text-xl text-text-primary">
+                      {selectedSalesPerson.name}
+                    </h2>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 text-[0.68rem] font-bold">
+                      Sales Rep (S.P.)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-text-muted mt-0.5">
+                    <span>Branch: {selectedSalesPerson.branch || 'Delhi'}</span>
+                    {selectedSalesPerson.phone && (
+                      <>
+                        <span>•</span>
+                        <span className="font-mono text-text-secondary">{selectedSalesPerson.phone}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 self-end sm:self-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleOpenEditModal(selectedSalesPerson);
+                  }}
+                  className="py-1.5 px-3 rounded-xl border border-glass-border text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer flex items-center gap-1.5"
+                >
+                  <Edit3 size={13} />
+                  <span>Edit Profile</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSalesPerson(null);
+                    setSalesSearchTerm('');
+                  }}
+                  className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+            </div>
+
+            {/* Rep KPI Highlights */}
+            <div className="grid grid-cols-3 gap-3">
+              <div className="glass-panel p-3 sm:p-4 rounded-2xl border border-glass-border flex flex-col">
+                <span className="text-[0.68rem] text-text-muted font-medium flex items-center gap-1">
+                  <FileText size={12} className="text-amber-500" />
+                  Total Challans Issued
+                </span>
+                <span className="text-xl sm:text-2xl font-bold text-text-primary mt-1">
+                  {selectedPersonStats.challansCount}
+                </span>
+              </div>
+
+              <div className="glass-panel p-3 sm:p-4 rounded-2xl border border-glass-border flex flex-col">
+                <span className="text-[0.68rem] text-text-muted font-medium flex items-center gap-1">
+                  <Package size={12} className="text-blue-500" />
+                  Total Dispatched
+                </span>
+                <span className="text-xl sm:text-2xl font-bold text-blue-500 mt-1">
+                  {selectedPersonStats.totalPieces.toLocaleString('en-IN')} <span className="text-xs font-normal">PC</span>
+                </span>
+              </div>
+
+              <div className="glass-panel p-3 sm:p-4 rounded-2xl border border-glass-border flex flex-col">
+                <span className="text-[0.68rem] text-text-muted font-medium flex items-center gap-1">
+                  <IndianRupee size={12} className="text-emerald-500" />
+                  Total Sales Value
+                </span>
+                <span className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                  ₹{selectedPersonStats.totalRevenue.toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+
+            {/* Challans List Section */}
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h3 className="font-bold text-sm sm:text-base text-text-primary flex items-center gap-2">
+                  <TrendingUp size={16} className="text-amber-500" />
+                  <span>Sales & Dispatches History</span>
+                  <span className="text-xs font-normal text-text-muted">
+                    ({selectedPersonChallans.length} challans)
+                  </span>
+                </h3>
+
+                {/* Filter Search inside modal */}
+                <div className="relative min-w-[240px]">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" size={13} />
+                  <input
+                    type="text"
+                    placeholder="Filter by Challan #, Party, item..."
+                    value={salesSearchTerm}
+                    onChange={(e) => setSalesSearchTerm(e.target.value)}
+                    className="glass-input !pl-9 pr-7 py-1.5 rounded-xl text-xs w-full"
+                  />
+                  {salesSearchTerm && (
+                    <button
+                      type="button"
+                      onClick={() => setSalesSearchTerm('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Challans Cards / Table in Drawer */}
+              {selectedPersonChallans.length === 0 ? (
+                <div className="p-8 rounded-2xl border border-dashed border-glass-border flex flex-col items-center justify-center text-center gap-2">
+                  <FileText size={28} className="text-text-muted opacity-40" />
+                  <span className="text-sm font-semibold text-text-primary">
+                    {salesSearchTerm ? 'No matching challans found' : 'No Sales or Challans Yet'}
+                  </span>
+                  <p className="text-xs text-text-muted max-w-sm">
+                    {salesSearchTerm
+                      ? `No challan matched "${salesSearchTerm}".`
+                      : `When "${selectedSalesPerson.name}" is chosen as the Sales Person on Delivery Challans, all dispatches and sales will show up here.`}
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5 max-h-[380px] overflow-y-auto pr-1">
+                  {selectedPersonChallans.map((ch) => {
+                    const pc = Number(ch.totalPieces) || 
+                      (ch.items ? ch.items.reduce((s, it) => s + (Number(it.pc) || 0), 0) : 0);
+                    const amount = Number(ch.totalAmount) || 
+                      (ch.items ? ch.items.reduce((s, it) => s + ((Number(it.rate) || 0) * (Number(it.pc) || 0)), 0) : 0);
+
+                    return (
+                      <div
+                        key={ch.id || ch.challanNo}
+                        className="p-3.5 rounded-2xl bg-white/[0.02] hover:bg-white/[0.05] border border-glass-border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        {/* Challan Info */}
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+                            <FileText size={18} />
+                          </div>
+                          <div className="flex flex-col min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-bold text-xs sm:text-sm text-text-primary">
+                                {ch.challanNo}
+                              </span>
+                              <span className="text-xs text-text-muted font-medium flex items-center gap-1">
+                                <Calendar size={11} />
+                                {ch.date}
+                              </span>
+                              {ch.status && (
+                                <span className="px-2 py-0.5 rounded-md text-[0.65rem] font-bold bg-emerald-500/15 text-emerald-500 uppercase">
+                                  {ch.status}
+                                </span>
+                              )}
+                            </div>
+
+                            <span className="text-xs font-semibold text-text-secondary mt-1 truncate">
+                              Party: {ch.partyName || 'Direct Cash / Walk-in'}
+                            </span>
+
+                            {/* Line items pills */}
+                            {ch.items && ch.items.length > 0 && (
+                              <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                                {ch.items.slice(0, 3).map((it, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="px-2 py-0.5 rounded-md bg-white/5 border border-glass-border text-[0.68rem] text-text-muted font-mono"
+                                  >
+                                    {it.code} ({it.size}) × {it.pc} PC
+                                  </span>
+                                ))}
+                                {ch.items.length > 3 && (
+                                  <span className="text-[0.68rem] text-text-muted font-medium">
+                                    +{ch.items.length - 3} more
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Amount & Print Action */}
+                        <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-glass-border/40">
+                          <div className="flex flex-col sm:items-end">
+                            <span className="text-sm font-bold text-text-primary">
+                              {pc} <span className="text-xs font-normal text-text-muted">PC</span>
+                            </span>
+                            {amount > 0 && (
+                              <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                                ₹{amount.toLocaleString('en-IN')}
+                              </span>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => setActivePreviewChallan(ch)}
+                            className="py-1.5 px-3 rounded-xl bg-white/5 hover:bg-amber-500 hover:text-white border border-glass-border text-xs font-semibold text-text-primary flex items-center gap-1.5 cursor-pointer transition-all shadow-sm"
+                            title="View / Print Challan"
+                          >
+                            <Printer size={13} />
+                            <span>Print</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div className="flex items-center justify-end pt-3 border-t border-glass-border">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSalesPerson(null);
+                  setSalesSearchTerm('');
+                }}
+                className="py-2 px-5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 text-text-primary cursor-pointer transition-all"
+              >
+                Close Sales History
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PRINT PREVIEW MODAL */}
+      {activePreviewChallan && (
+        <ChallanPrintPreview
+          challan={activePreviewChallan}
+          onClose={() => setActivePreviewChallan(null)}
+        />
+      )}
 
       {/* CREATE / EDIT MODAL */}
       {isModalOpen && (
@@ -547,4 +1126,3 @@ export default function SalesPersonsView({ initialSalesPersons }: SalesPersonsVi
     </div>
   );
 }
-

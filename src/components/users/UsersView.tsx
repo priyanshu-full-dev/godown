@@ -376,13 +376,13 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
         {/* Search & Role Filter Tabs */}
         <div className="p-3.5 sm:p-4 border-b border-glass-border flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" size={15} />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" size={15} />
             <input
               type="text"
               placeholder="Search user by name, mobile, branch..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="glass-input pl-9 pr-8 py-2 rounded-xl text-xs font-medium w-full"
+              className="glass-input !pl-10 pr-8 py-2 rounded-xl text-xs font-medium w-full"
             />
             {searchTerm && (
               <button

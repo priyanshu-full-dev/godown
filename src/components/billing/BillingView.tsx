@@ -88,6 +88,15 @@ export default function BillingView({
   const [quickRate, setQuickRate] = useState<number | ''>('');
   const [quickPc, setQuickPc] = useState<number>(1);
 
+  // Step 1 Category Filter & Search States
+  const [modalCatFilter, setModalCatFilter] = useState<string>('All');
+  const [modalProductSearch, setModalProductSearch] = useState<string>('');
+  const [showManualAdd, setShowManualAdd] = useState<boolean>(false);
+  const [catalogItemSelections, setCatalogItemSelections] = useState<
+    Record<string, { size: string; color: string; qty: number }>
+  >({});
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
+
   // Form Fields
   const [formChallanNo, setFormChallanNo] = useState(nextChallanNo);
   const [formDate, setFormDate] = useState(() => {
@@ -127,6 +136,52 @@ export default function BillingView({
       setSalesPersonsList(salesPersons);
     }
   }, [salesPersons]);
+
+  // Check for staged products from Products view
+  useEffect(() => {
+    try {
+      const rawStaged = typeof window !== 'undefined' ? localStorage.getItem('godown_staged_challan_items') : null;
+      if (rawStaged) {
+        const parsed = JSON.parse(rawStaged);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const mappedItems: ItemRow[] = parsed.map(it => ({
+            productId: it.productId || '',
+            code: it.code || '',
+            size: it.size || '8x4',
+            grade: it.grade || '',
+            batch: it.batch || '',
+            rate: Number(it.rate) || 0,
+            pc: Math.max(1, Number(it.pc) || 1),
+            amount: (Number(it.rate) || 0) * (Math.max(1, Number(it.pc) || 1))
+          }));
+
+          // eslint-disable-next-line react-hooks/set-state-in-effect
+          setItems(mappedItems);
+          setModalStep(1); // Open directly to Step 1 so user can see their added products
+          setIsCreateModalOpen(true);
+
+          // Pre-fill Challan No & Date
+          setFormChallanNo(nextChallanNo || String(challans.length + 1));
+          const d = new Date();
+          const day = String(d.getDate()).padStart(2, '0');
+          const month = String(d.getMonth() + 1).padStart(2, '0');
+          const year = String(d.getFullYear()).slice(-2);
+          setFormDate(`${day}.${month}.${year}`);
+          if (user?.name) {
+            setFormDispatchPerson(user.name);
+          }
+          if (salesPersonsList[0]?.name) {
+            setFormSalesPerson(salesPersonsList[0].name);
+          }
+
+          // Clear staged items so it doesn't reopen unexpectedly
+          localStorage.removeItem('godown_staged_challan_items');
+        }
+      }
+    } catch (e) {
+      console.error('Failed to load staged items in billing:', e);
+    }
+  }, [nextChallanNo, challans.length, user?.name, salesPersonsList]);
 
   // Pre-fill if redirected with ?partyName=
   useEffect(() => {
@@ -199,6 +254,9 @@ export default function BillingView({
     setQuickRate('');
     setQuickPc(1);
     setFormError('');
+    setModalCatFilter('All');
+    setModalProductSearch('');
+    setShowManualAdd(false);
     setIsCreateModalOpen(true);
   };
 
@@ -233,24 +291,87 @@ export default function BillingView({
     setQuickPc(1);
   };
 
-  // Quick Select from Warehouse Catalog in Step 1
-  const handleQuickSelectCatalogProduct = (prodId: string) => {
-    setQuickProductId(prodId);
-    if (!prodId) return;
+  // Available Categories in Modal
+  const availableModalCategories = useMemo(() => {
+    const set = new Set<string>();
+    products.forEach(p => {
+      if (p.category) set.add(p.category);
+    });
+    return ['All', ...Array.from(set)];
+  }, [products]);
 
-    const selected = products.find(p => p.id === prodId);
-    if (selected) {
-      setQuickCode(selected.code || selected.name);
-      setQuickGrade(selected.category || selected.name);
-      if (selected.sizes && selected.sizes.length > 0) {
-        setQuickSize(selected.sizes[0]);
-      } else if (selected.size) {
-        setQuickSize(selected.size.split(',')[0].trim());
-      }
-      if (selected.unitPrice) {
-        setQuickRate(selected.unitPrice);
+  // Filtered Products for Modal Step 1 Catalog
+  const filteredModalProducts = useMemo(() => {
+    let list = products;
+    if (modalCatFilter !== 'All') {
+      list = list.filter(p => (p.category || '').toLowerCase() === modalCatFilter.toLowerCase());
+    }
+    if (modalProductSearch.trim()) {
+      const q = modalProductSearch.toLowerCase().trim();
+      const cleanQ = q.replace(/[^a-z0-9]/gi, '');
+      list = list.filter(p => {
+        const nameMatch = p.name.toLowerCase().includes(q);
+        const codeMatch = p.code.toLowerCase().includes(q);
+        const catMatch = (p.category || '').toLowerCase().includes(q);
+        const sizeMatch = (p.sizes || []).some(s => s.toLowerCase().includes(q)) || (p.size || '').toLowerCase().includes(q);
+        const colorMatch = (p.colors || []).some((col, idx) => {
+          const colLower = col.toLowerCase();
+          const cleanCol = colLower.replace(/[^a-z0-9]/gi, '');
+          const fallbackCode = `sh-${String(idx + 1).padStart(2, '0')}`;
+          return (
+            colLower.includes(q) ||
+            cleanCol.includes(cleanQ) ||
+            fallbackCode.includes(q)
+          );
+        });
+        return nameMatch || codeMatch || catMatch || sizeMatch || colorMatch;
+      });
+    }
+    return list;
+  }, [products, modalCatFilter, modalProductSearch]);
+
+  // Add Item from Catalog directly into Challan
+  const handleAddCatalogItem = (p: Product) => {
+    const sel = catalogItemSelections[p.id] || {};
+    const availableSizes = (p.sizes && p.sizes.length > 0)
+      ? p.sizes
+      : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : ['8x4']);
+    const productColors = p.colors || [];
+
+    const chosenSize = sel.size || availableSizes[0] || '8x4';
+    const chosenColor = sel.color || productColors[0] || '';
+    const chosenQty = Math.max(1, sel.qty || 1);
+
+    let itemCode = p.code || p.name;
+    let itemGrade = p.category || 'classic';
+
+    if (chosenColor) {
+      const origIdx = productColors.indexOf(chosenColor);
+      const fallbackCode = `SH-${String((origIdx >= 0 ? origIdx : 0) + 1).padStart(2, '0')}`;
+      const parenMatch = chosenColor.match(/^(.+?)\s*\((.+?)\)$/);
+      if (parenMatch) {
+        itemCode = parenMatch[2].replace(/^code:\s*/i, '').trim();
+        itemGrade = `${parenMatch[1].trim()} (${p.category || 'classic'})`;
+      } else {
+        itemCode = fallbackCode;
+        itemGrade = `${chosenColor} (${p.category || 'classic'})`;
       }
     }
+
+    const newItem: ItemRow = {
+      productId: p.id,
+      code: itemCode,
+      size: chosenSize,
+      grade: itemGrade,
+      batch: '',
+      rate: p.unitPrice || 0,
+      pc: chosenQty,
+      amount: (p.unitPrice || 0) * chosenQty
+    };
+
+    setItems(prev => [...prev, newItem]);
+    setJustAddedId(p.id);
+    setTimeout(() => setJustAddedId(null), 1200);
   };
 
   // Update Item Quantity in List (+1 / -1)
@@ -743,199 +864,325 @@ export default function BillingView({
             {/* STEP 1: SELECT PRODUCTS FIRST */}
             {modalStep === 1 && (
               <div className="flex flex-col gap-5">
-                {/* Quick Add Product Card */}
-                <div className="p-4 sm:p-5 rounded-2xl bg-bg-tertiary border border-glass-border flex flex-col gap-4">
+                {/* Product Catalog Picker Container */}
+                <div className="p-4 sm:p-5 rounded-2xl bg-bg-tertiary border border-glass-border flex flex-col gap-3.5">
+                  {/* 1. Header with Add Info */}
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-lg bg-blue-500/15 text-blue-500 flex items-center justify-center">
-                        <Package size={16} />
+                      <div className="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center">
+                        <Package size={17} />
                       </div>
                       <div>
                         <h4 className="font-bold text-xs sm:text-sm text-text-primary">
-                          Add Product / Item to Challan
+                          Warehouse Product Catalog
                         </h4>
                         <p className="text-[0.68rem] text-text-muted">
-                          Pick from inventory or type shade code, size, grade & quantity
+                          Select category, search shade code or name, and add directly to Challan
                         </p>
                       </div>
                     </div>
+
+                    {/* Toggle Manual Entry */}
+                    <button
+                      type="button"
+                      onClick={() => setShowManualAdd(!showManualAdd)}
+                      className="text-xs font-semibold text-blue-500 hover:text-blue-400 flex items-center gap-1 cursor-pointer transition-colors"
+                    >
+                      <span>{showManualAdd ? '– Hide Manual Entry' : '+ Manual Entry'}</span>
+                    </button>
                   </div>
 
-                  {/* Pick from Warehouse Catalog */}
-                  {products.length > 0 && (
-                    <div className="flex flex-col gap-1.5">
-                      <label className="text-[0.68rem] font-bold text-text-secondary flex items-center gap-1.5">
-                        <Boxes size={13} className="text-blue-500" />
-                        <span>Pick from Warehouse Inventory (Auto-fills Code, Size, Grade & Rate)</span>
-                      </label>
-                      <select
-                        value={quickProductId}
-                        onChange={(e) => handleQuickSelectCatalogProduct(e.target.value)}
-                        className="glass-input text-xs py-2 px-3 rounded-xl bg-bg-secondary cursor-pointer font-medium"
-                      >
-                        <option value="">-- Select from Warehouse Catalog ({products.length} Products) or enter below --</option>
-                        {products.map(p => (
-                          <option key={p.id} value={p.id}>
-                            {p.code} - {p.name} {p.stock != null ? `(Stock: ${p.stock} PC)` : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
+                  {/* 2. Category Tabs */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                    {availableModalCategories.map(cat => {
+                      const count = cat === 'All' 
+                        ? products.length 
+                        : products.filter(p => (p.category || '').toLowerCase() === cat.toLowerCase()).length;
+                      const isActive = modalCatFilter.toLowerCase() === cat.toLowerCase();
 
-                  {/* Input Fields Grid */}
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-                    {/* Code / Shade */}
-                    <div className="sm:col-span-3 flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-text-secondary">Code / Shade *</label>
-                      <input
-                        type="text"
-                        value={quickCode}
-                        onChange={(e) => setQuickCode(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleAddQuickProduct();
-                          }
-                        }}
-                        placeholder="e.g. MAPL-101"
-                        className="glass-input font-mono font-bold text-xs py-2 rounded-xl"
-                      />
-                    </div>
-
-                    {/* Size with Quick Chips */}
-                    <div className="sm:col-span-3 flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-text-secondary">Size *</label>
-                        <div className="flex items-center gap-1">
-                          {['8x4', '10x4', '12x4'].map(s => (
-                            <button
-                              key={s}
-                              type="button"
-                              onClick={() => setQuickSize(s)}
-                              className={`text-[0.62rem] px-1.5 py-0.5 rounded-md font-mono cursor-pointer transition-colors ${
-                                quickSize === s 
-                                  ? 'bg-blue-600 text-white font-bold' 
-                                  : 'bg-bg-secondary text-text-muted hover:text-text-primary'
-                              }`}
-                            >
-                              {s}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <input
-                        type="text"
-                        value={quickSize}
-                        onChange={(e) => setQuickSize(e.target.value)}
-                        placeholder="8x4"
-                        className="glass-input font-mono text-xs py-2 rounded-xl"
-                      />
-                    </div>
-
-                    {/* Grade with Quick Chips */}
-                    <div className="sm:col-span-3 flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-text-secondary">Grade</label>
-                        <div className="flex items-center gap-1">
-                          {['classic', 'lava', 'wood stay'].map(g => (
-                            <button
-                              key={g}
-                              type="button"
-                              onClick={() => setQuickGrade(g)}
-                              className={`text-[0.62rem] px-1.5 py-0.5 rounded-md cursor-pointer transition-colors ${
-                                quickGrade === g 
-                                  ? 'bg-blue-600 text-white font-bold' 
-                                  : 'bg-bg-secondary text-text-muted hover:text-text-primary'
-                              }`}
-                            >
-                              {g}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <input
-                        type="text"
-                        value={quickGrade}
-                        onChange={(e) => setQuickGrade(e.target.value)}
-                        placeholder="e.g. classic"
-                        className="glass-input text-xs py-2 rounded-xl"
-                      />
-                    </div>
-
-                    {/* PC (Quantity) Stepper */}
-                    <div className="sm:col-span-3 flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-text-secondary">PC (Quantity) *</label>
-                      <div className="flex items-center gap-1">
+                      return (
                         <button
+                          key={cat}
                           type="button"
-                          onClick={() => setQuickPc(prev => Math.max(1, prev - 1))}
-                          className="w-9 h-9 rounded-xl bg-bg-secondary hover:bg-white/10 text-text-primary flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                          title="Decrease by 1"
+                          onClick={() => setModalCatFilter(cat)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap cursor-pointer transition-all flex items-center gap-1.5 ${
+                            isActive
+                              ? 'bg-blue-600 text-white shadow-sm'
+                              : 'bg-bg-secondary text-text-muted hover:text-text-primary hover:bg-white/5 border border-glass-border/60'
+                          }`}
                         >
-                          <Minus size={14} />
+                          <span>{cat}</span>
+                          <span className={`px-1.5 py-0.2 rounded-full text-[0.62rem] font-mono ${
+                            isActive ? 'bg-white/20 text-white' : 'bg-bg-tertiary text-text-muted'
+                          }`}>
+                            {count}
+                          </span>
                         </button>
-                        <input
-                          type="number"
-                          min={1}
-                          value={quickPc}
-                          onChange={(e) => setQuickPc(Math.max(1, Number(e.target.value) || 1))}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleAddQuickProduct();
-                            }
-                          }}
-                          className="glass-input font-mono font-extrabold text-center text-sm py-1.5 rounded-xl text-emerald-500 w-full"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setQuickPc(prev => prev + 1)}
-                          className="w-9 h-9 rounded-xl bg-bg-secondary hover:bg-white/10 text-text-primary flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                          title="Increase by 1"
-                        >
-                          <Plus size={14} />
-                        </button>
-                      </div>
-                    </div>
+                      );
+                    })}
                   </div>
 
-                  {/* Secondary Details: Batch, Rate & Add Button */}
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-1">
-                    <div className="sm:col-span-3 flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-text-secondary">Batch (Optional)</label>
-                      <input
-                        type="text"
-                        value={quickBatch}
-                        onChange={(e) => setQuickBatch(e.target.value)}
-                        placeholder="e.g. T-1142"
-                        className="glass-input font-mono text-xs py-2 rounded-xl"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-3 flex flex-col gap-1.5">
-                      <label className="text-xs font-semibold text-text-secondary">Rate (₹) (Optional)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={quickRate}
-                        onChange={(e) => setQuickRate(e.target.value ? Number(e.target.value) : '')}
-                        placeholder="₹ per PC"
-                        className="glass-input font-mono text-xs py-2 rounded-xl"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-6 flex items-center justify-end">
+                  {/* 3. Search Bar */}
+                  <div className="relative">
+                    <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+                    <input
+                      type="text"
+                      value={modalProductSearch}
+                      onChange={(e) => setModalProductSearch(e.target.value)}
+                      placeholder="Search by product name, shade / color code (e.g. MAPL-101, SH-01), size, SKU..."
+                      className="glass-input !pl-9 pr-8 py-2 text-xs w-full rounded-xl bg-bg-secondary"
+                    />
+                    {modalProductSearch && (
                       <button
                         type="button"
-                        onClick={handleAddQuickProduct}
-                        className="w-full sm:w-auto btn-primary py-2.5 px-6 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-md"
+                        onClick={() => setModalProductSearch('')}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary text-xs cursor-pointer"
                       >
-                        <Plus size={16} />
-                        <span>+ Add Item to Challan</span>
+                        <X size={13} />
                       </button>
-                    </div>
+                    )}
                   </div>
+
+                  {/* 4. Products List / Cards */}
+                  <div className="flex flex-col gap-2 max-h-[310px] overflow-y-auto pr-1">
+                    {filteredModalProducts.length === 0 ? (
+                      <div className="p-6 text-center text-text-muted text-xs border border-dashed border-glass-border rounded-xl">
+                        No products found matching &quot;{modalProductSearch}&quot; in {modalCatFilter}.
+                      </div>
+                    ) : (
+                      filteredModalProducts.map(p => {
+                        const sel = catalogItemSelections[p.id] || {};
+                        const availableSizes = (p.sizes && p.sizes.length > 0)
+                          ? p.sizes
+                          : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : ['8x4']);
+                        const productColors = p.colors || [];
+                        const currentSize = sel.size || availableSizes[0] || '8x4';
+                        const currentColor = sel.color || productColors[0] || '';
+                        const currentQty = sel.qty || 1;
+                        const isJustAdded = justAddedId === p.id;
+
+                        return (
+                          <div
+                            key={p.id}
+                            className="p-3 rounded-xl bg-bg-secondary/70 border border-glass-border/70 hover:border-blue-500/40 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            {/* Product Info */}
+                            <div className="flex flex-col min-w-[180px]">
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-xs text-text-primary">
+                                  {p.name}
+                                </span>
+                                <span className="px-1.5 py-0.2 rounded text-[0.62rem] font-medium bg-blue-500/10 text-blue-500 border border-blue-500/20">
+                                  {p.category || 'General'}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 mt-0.5 text-[0.68rem] text-text-muted font-mono">
+                                <span className="font-bold text-text-secondary">{p.code}</span>
+                                <span>•</span>
+                                <span className="text-emerald-500 font-semibold">{p.stock} PC in stock</span>
+                                {p.unitPrice > 0 && (
+                                  <>
+                                    <span>•</span>
+                                    <span className="text-text-primary font-bold">₹{p.unitPrice.toLocaleString('en-IN')}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Variations: Color / Shade + Size */}
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {/* Color Dropdown if has colors */}
+                              {productColors.length > 0 && (
+                                <select
+                                  value={currentColor}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setCatalogItemSelections(prev => ({
+                                      ...prev,
+                                      [p.id]: {
+                                        size: currentSize,
+                                        color: val,
+                                        qty: currentQty
+                                      }
+                                    }));
+                                  }}
+                                  className="glass-input text-[0.68rem] py-1 px-2 rounded-lg bg-bg-tertiary cursor-pointer font-medium max-w-[160px]"
+                                >
+                                  {productColors.map((col, idx) => {
+                                    const fallbackCode = `SH-${String(idx + 1).padStart(2, '0')}`;
+                                    return (
+                                      <option key={col} value={col}>
+                                        {col.includes('(') ? col : `${col} (${fallbackCode})`}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                              )}
+
+                              {/* Size chips */}
+                              {availableSizes.length > 1 ? (
+                                <div className="flex items-center gap-1">
+                                  {availableSizes.map(sz => (
+                                    <button
+                                      key={sz}
+                                      type="button"
+                                      onClick={() => {
+                                        setCatalogItemSelections(prev => ({
+                                          ...prev,
+                                          [p.id]: {
+                                            size: sz,
+                                            color: currentColor,
+                                            qty: currentQty
+                                          }
+                                        }));
+                                      }}
+                                      className={`text-[0.62rem] px-2 py-0.5 rounded-md font-mono cursor-pointer transition-colors ${
+                                        currentSize === sz
+                                          ? 'bg-blue-600 text-white font-bold'
+                                          : 'bg-bg-tertiary text-text-muted hover:text-text-primary'
+                                      }`}
+                                    >
+                                      {sz}
+                                    </button>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span className="text-[0.65rem] font-mono font-semibold px-2 py-0.5 rounded bg-bg-tertiary text-text-secondary">
+                                  {currentSize}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Quantity + Add Button */}
+                            <div className="flex items-center justify-end gap-2 shrink-0">
+                              <div className="flex items-center gap-1 bg-bg-tertiary rounded-xl p-0.5 border border-glass-border">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newQ = Math.max(1, currentQty - 1);
+                                    setCatalogItemSelections(prev => ({
+                                      ...prev,
+                                      [p.id]: { size: currentSize, color: currentColor, qty: newQ }
+                                    }));
+                                  }}
+                                  className="w-6 h-6 rounded-lg text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer"
+                                >
+                                  <Minus size={11} />
+                                </button>
+                                <span className="font-mono font-bold text-xs text-emerald-500 w-6 text-center">
+                                  {currentQty}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newQ = currentQty + 1;
+                                    setCatalogItemSelections(prev => ({
+                                      ...prev,
+                                      [p.id]: { size: currentSize, color: currentColor, qty: newQ }
+                                    }));
+                                  }}
+                                  className="w-6 h-6 rounded-lg text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer"
+                                >
+                                  <Plus size={11} />
+                                </button>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleAddCatalogItem(p)}
+                                className={`btn-primary py-1.5 px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs transition-all ${
+                                  isJustAdded ? 'bg-emerald-600 hover:bg-emerald-600' : ''
+                                }`}
+                              >
+                                {isJustAdded ? (
+                                  <>
+                                    <CheckCircle2 size={13} />
+                                    <span>Added ✓</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Plus size={13} />
+                                    <span>+ Add</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* 5. Optional Manual Entry Row (when toggled) */}
+                  {showManualAdd && (
+                    <div className="p-3.5 rounded-xl bg-bg-secondary border border-dashed border-glass-border flex flex-col gap-3 mt-1 animate-in fade-in duration-150">
+                      <div className="text-[0.68rem] font-bold text-text-secondary uppercase tracking-wider">
+                        Custom / Manual Product Entry (Not in catalog)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                        <div className="sm:col-span-3 flex flex-col gap-1">
+                          <label className="text-[0.68rem] font-semibold text-text-secondary">Code / Shade *</label>
+                          <input
+                            type="text"
+                            value={quickCode}
+                            onChange={(e) => setQuickCode(e.target.value)}
+                            placeholder="e.g. MAPL-101"
+                            className="glass-input font-mono font-bold text-xs py-1.5 rounded-lg"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 flex flex-col gap-1">
+                          <label className="text-[0.68rem] font-semibold text-text-secondary">Size *</label>
+                          <input
+                            type="text"
+                            value={quickSize}
+                            onChange={(e) => setQuickSize(e.target.value)}
+                            placeholder="8x4"
+                            className="glass-input font-mono text-xs py-1.5 rounded-lg"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 flex flex-col gap-1">
+                          <label className="text-[0.68rem] font-semibold text-text-secondary">Grade</label>
+                          <input
+                            type="text"
+                            value={quickGrade}
+                            onChange={(e) => setQuickGrade(e.target.value)}
+                            placeholder="classic"
+                            className="glass-input text-xs py-1.5 rounded-lg"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 flex flex-col gap-1">
+                          <label className="text-[0.68rem] font-semibold text-text-secondary">Rate (₹)</label>
+                          <input
+                            type="number"
+                            value={quickRate}
+                            onChange={(e) => setQuickRate(e.target.value ? Number(e.target.value) : '')}
+                            placeholder="₹ Rate"
+                            className="glass-input font-mono text-xs py-1.5 rounded-lg"
+                          />
+                        </div>
+                        <div className="sm:col-span-1 flex flex-col gap-1">
+                          <label className="text-[0.68rem] font-semibold text-text-secondary">PC *</label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={quickPc}
+                            onChange={(e) => setQuickPc(Math.max(1, Number(e.target.value) || 1))}
+                            className="glass-input font-mono text-center font-bold text-xs py-1.5 rounded-lg text-emerald-500"
+                          />
+                        </div>
+                        <div className="sm:col-span-2 flex items-center justify-end">
+                          <button
+                            type="button"
+                            onClick={handleAddQuickProduct}
+                            className="btn-primary py-1.5 px-4 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer w-full justify-center"
+                          >
+                            <Plus size={13} />
+                            <span>+ Add Item</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Added Products Table */}
