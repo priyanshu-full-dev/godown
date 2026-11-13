@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import Link from 'next/link';
 import { 
   FileText, 
   Plus, 
@@ -12,9 +13,13 @@ import {
   AlertCircle, 
   X,
   Package,
-  Layers
+  Layers,
+  Users,
+  ExternalLink,
+  RotateCcw
 } from 'lucide-react';
 import { Product } from '@/lib/data';
+import { PartyRecord } from '../parties/PartiesView';
 import ChallanPrintPreview, { ChallanPrintData } from './ChallanPrintPreview';
 
 export interface ChallanRecord extends ChallanPrintData {
@@ -27,7 +32,9 @@ export interface ChallanRecord extends ChallanPrintData {
 interface BillingViewProps {
   initialChallans?: ChallanRecord[];
   products: Product[];
+  parties?: PartyRecord[];
   nextChallanNo?: string;
+  preselectedPartyName?: string;
 }
 
 interface ItemRow {
@@ -44,9 +51,14 @@ interface ItemRow {
 export default function BillingView({
   initialChallans = [],
   products = [],
-  nextChallanNo = '1'
+  parties = [],
+  nextChallanNo = '1',
+  preselectedPartyName = ''
 }: BillingViewProps) {
   const [challans, setChallans] = useState<ChallanRecord[]>(initialChallans);
+  const [partiesList, setPartiesList] = useState<PartyRecord[]>(parties);
+  const [selectedPartyId, setSelectedPartyId] = useState<string>('');
+  const [savePartyToDirectory, setSavePartyToDirectory] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   
   // Modal State
@@ -80,8 +92,61 @@ export default function BillingView({
     { productId: '', code: '', size: '8x4', batch: '', rate: 0, grade: '', pc: 1, amount: 0 }
   ]);
 
+  // Sync parties prop when updated
+  useEffect(() => {
+    if (parties && parties.length > 0) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPartiesList(parties);
+    }
+  }, [parties]);
+
+  // Pre-fill if redirected with ?partyName=
+  useEffect(() => {
+    if (preselectedPartyName) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIsCreateModalOpen(true);
+      setFormPartyName(preselectedPartyName);
+      const match = partiesList.find(
+        p => p.partyName.toLowerCase() === preselectedPartyName.toLowerCase()
+      );
+      if (match) {
+        setSelectedPartyId(match.id);
+        if (match.mobileNo) setFormMobileNo(match.mobileNo);
+        if (match.dispatchPerson) setFormDispatchPerson(match.dispatchPerson);
+        if (match.salesPerson) setFormSalesPerson(match.salesPerson);
+        if (match.vehicleNo) setFormVehicleNo(match.vehicleNo);
+        if (match.freight) setFormFreight(match.freight);
+        if (match.delivery) setFormDelivery(match.delivery);
+        if (match.notes) setFormNotes(match.notes);
+      }
+    }
+  }, [preselectedPartyName, partiesList]);
+
+  // Handle party selection from dropdown
+  const handleSelectParty = (partyId: string) => {
+    setSelectedPartyId(partyId);
+    if (!partyId) return;
+
+    const party = partiesList.find(p => p.id === partyId);
+    if (party) {
+      setFormPartyName(party.partyName);
+      if (party.mobileNo) setFormMobileNo(party.mobileNo);
+      if (party.dispatchPerson) setFormDispatchPerson(party.dispatchPerson);
+      if (party.salesPerson) setFormSalesPerson(party.salesPerson);
+      if (party.vehicleNo) setFormVehicleNo(party.vehicleNo);
+      if (party.freight) setFormFreight(party.freight);
+      if (party.delivery) setFormDelivery(party.delivery);
+      if (party.notes && !formNotes) setFormNotes(party.notes);
+    }
+  };
+
+  const handleClearSelectedParty = () => {
+    setSelectedPartyId('');
+  };
+
   // Quick Open Modal
   const handleOpenCreateModal = () => {
+    setSelectedPartyId('');
     setFormChallanNo(nextChallanNo || String(challans.length + 1));
     const d = new Date();
     const day = String(d.getDate()).padStart(2, '0');
@@ -224,6 +289,38 @@ export default function BillingView({
 
       setChallans(prev => [createdRecord, ...prev]);
       setIsCreateModalOpen(false);
+
+      // Auto-save party to directory if checked and not already present
+      if (savePartyToDirectory && formPartyName.trim()) {
+        const partyExists = partiesList.some(
+          p => p.partyName.trim().toLowerCase() === formPartyName.trim().toLowerCase()
+        );
+        if (!partyExists) {
+          fetch('/api/parties', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              partyName: formPartyName.trim(),
+              mobileNo: formMobileNo.trim(),
+              dispatchPerson: formDispatchPerson.trim(),
+              salesPerson: formSalesPerson.trim(),
+              vehicleNo: formVehicleNo.trim().toUpperCase(),
+              freight: formFreight.trim(),
+              delivery: formDelivery.trim(),
+              notes: formNotes.trim(),
+              branch: 'Delhi'
+            })
+          })
+            .then(r => r.json())
+            .then(data => {
+              if (data.success && data.data) {
+                setPartiesList(prev => [data.data, ...prev]);
+              }
+            })
+            .catch(err => console.error('Party auto-save error:', err));
+        }
+      }
+
       // Auto open preview for instant printing!
       setActivePreviewChallan(createdRecord);
     } catch (err: unknown) {
@@ -568,6 +665,58 @@ export default function BillingView({
                 </div>
               </div>
 
+              {/* Saved Party Selector */}
+              <div className="p-3 sm:p-3.5 rounded-2xl bg-blue-500/[0.06] border border-blue-500/20 flex flex-col gap-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-blue-500 dark:text-blue-400 flex items-center gap-1.5">
+                    <Users size={14} />
+                    <span>Select Saved Party (Auto-Fill Form)</span>
+                  </label>
+                  <Link
+                    href="/parties"
+                    target="_blank"
+                    className="text-[0.68rem] text-text-muted hover:text-blue-500 flex items-center gap-1 font-semibold transition-colors"
+                  >
+                    <span>Manage Parties</span>
+                    <ExternalLink size={11} />
+                  </Link>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <select
+                    value={selectedPartyId}
+                    onChange={(e) => handleSelectParty(e.target.value)}
+                    className="glass-input text-xs py-2 rounded-xl bg-bg-secondary flex-1 font-medium cursor-pointer"
+                  >
+                    <option value="">-- Choose from Saved Parties ({partiesList.length} Available) or type below --</option>
+                    {partiesList.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.partyName} {p.delivery ? `(${p.delivery})` : ''} {p.vehicleNo ? `• ${p.vehicleNo}` : ''}
+                      </option>
+                    ))}
+                  </select>
+
+                  {selectedPartyId && (
+                    <button
+                      type="button"
+                      onClick={handleClearSelectedParty}
+                      className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer text-xs flex items-center gap-1 shrink-0"
+                      title="Clear party selection"
+                    >
+                      <RotateCcw size={13} />
+                      <span className="hidden sm:inline">Reset</span>
+                    </button>
+                  )}
+                </div>
+
+                {selectedPartyId && (
+                  <div className="text-[0.68rem] text-emerald-500 flex items-center gap-1 font-medium">
+                    <CheckCircle2 size={12} />
+                    <span>Details auto-populated from saved party! You can still edit any field below.</span>
+                  </div>
+                )}
+              </div>
+
               {/* Row 2: Party Name, Mobile */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2 flex flex-col gap-1.5">
@@ -808,17 +957,32 @@ export default function BillingView({
               </div>
 
               {/* Stock Deduct Option */}
-              <div className="flex items-center gap-2 p-3 rounded-xl bg-bg-tertiary border border-glass-border">
-                <input
-                  type="checkbox"
-                  id="deductStock"
-                  checked={formDeductStock}
-                  onChange={(e) => setFormDeductStock(e.target.checked)}
-                  className="w-4 h-4 rounded text-blue-600 cursor-pointer"
-                />
-                <label htmlFor="deductStock" className="text-xs text-text-primary cursor-pointer select-none">
-                  Automatically deduct pieces from warehouse stock inventory
-                </label>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-bg-tertiary border border-glass-border">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="deductStock"
+                    checked={formDeductStock}
+                    onChange={(e) => setFormDeductStock(e.target.checked)}
+                    className="w-4 h-4 rounded text-blue-600 cursor-pointer"
+                  />
+                  <label htmlFor="deductStock" className="text-xs text-text-primary cursor-pointer select-none">
+                    Automatically deduct pieces from warehouse stock inventory
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="savePartyDir"
+                    checked={savePartyToDirectory}
+                    onChange={(e) => setSavePartyToDirectory(e.target.checked)}
+                    className="w-4 h-4 rounded text-blue-600 cursor-pointer"
+                  />
+                  <label htmlFor="savePartyDir" className="text-xs text-text-secondary cursor-pointer select-none">
+                    Save to Parties directory
+                  </label>
+                </div>
               </div>
 
               {/* Submit Buttons */}

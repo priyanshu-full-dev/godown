@@ -1,12 +1,18 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import BillingView, { ChallanRecord } from './BillingView';
+import { PartyRecord } from '@/components/parties/PartiesView';
 import { Product } from '@/lib/data';
 
-export default function BillingPageContainer() {
+function BillingContent() {
+  const searchParams = useSearchParams();
+  const preselectedPartyName = searchParams.get('partyName') || '';
+
   const [challans, setChallans] = useState<ChallanRecord[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [parties, setParties] = useState<PartyRecord[]>([]);
   const [nextChallanNo, setNextChallanNo] = useState<string>('1');
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
@@ -15,9 +21,10 @@ export default function BillingPageContainer() {
 
     async function loadData() {
       try {
-        const [challansRes, productsRes] = await Promise.allSettled([
+        const [challansRes, productsRes, partiesRes] = await Promise.allSettled([
           fetch('/api/challans'),
-          fetch('/api/products')
+          fetch('/api/products'),
+          fetch('/api/parties')
         ]);
 
         if (challansRes.status === 'fulfilled') {
@@ -34,6 +41,13 @@ export default function BillingPageContainer() {
           const pData = await productsRes.value.json();
           if (!isCancelled && pData.success && Array.isArray(pData.data)) {
             setProducts(pData.data);
+          }
+        }
+
+        if (partiesRes.status === 'fulfilled') {
+          const partData = await partiesRes.value.json();
+          if (!isCancelled && partData.success && Array.isArray(partData.data)) {
+            setParties(partData.data);
           }
         }
       } catch (err) {
@@ -65,8 +79,24 @@ export default function BillingPageContainer() {
     <BillingView
       initialChallans={challans}
       products={products}
+      parties={parties}
       nextChallanNo={nextChallanNo}
+      preselectedPartyName={preselectedPartyName}
     />
   );
 }
 
+export default function BillingPageContainer() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex flex-col items-center justify-center min-h-[350px] gap-3">
+          <div className="w-8 h-8 rounded-full border-2 border-blue-500/20 border-t-blue-500 animate-spin" />
+          <span className="text-xs text-text-muted">Loading billing...</span>
+        </div>
+      }
+    >
+      <BillingContent />
+    </Suspense>
+  );
+}
