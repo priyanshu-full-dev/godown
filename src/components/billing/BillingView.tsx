@@ -625,6 +625,7 @@ export default function BillingView({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search by Party Name, Challan No., Vehicle, Delivery town..."
+            style={{ paddingLeft: '2.5rem' }}
             className="glass-input !pl-10 text-xs font-medium py-2 rounded-xl w-full"
           />
           {searchTerm && (
@@ -932,7 +933,8 @@ export default function BillingView({
                       value={modalProductSearch}
                       onChange={(e) => setModalProductSearch(e.target.value)}
                       placeholder="Search by product name, shade / color code (e.g. MAPL-101, SH-01), size, SKU..."
-                      className="glass-input !pl-9 pr-8 py-2 text-xs w-full rounded-xl bg-bg-secondary"
+                      style={{ paddingLeft: '2.5rem' }}
+                      className="glass-input !pl-10 pr-8 py-2 text-xs w-full rounded-xl bg-bg-secondary"
                     />
                     {modalProductSearch && (
                       <button

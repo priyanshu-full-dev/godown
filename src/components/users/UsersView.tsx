@@ -17,11 +17,25 @@ import {
   Eye, 
   EyeOff, 
   Building2,
-  Lock,
   User as UserIcon,
-  Check
+  Check,
+  TrendingUp,
+  Calendar,
+  Package,
+  IndianRupee,
+  Printer,
+  ArrowLeft,
+  FileDown,
+  FileText,
+  ChevronRight,
+  LayoutGrid,
+  List,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { ChallanRecord } from '../billing/BillingView';
+import ChallanPrintPreview from '../billing/ChallanPrintPreview';
 
 export interface UserItem {
   id: string;
@@ -37,6 +51,7 @@ export interface UserItem {
 
 interface UsersViewProps {
   initialUsers: UserItem[];
+  initialChallans?: ChallanRecord[];
 }
 
 export const MENU_DEFINITIONS = [
@@ -48,13 +63,82 @@ export const MENU_DEFINITIONS = [
   { id: 'users', label: 'Users & Logins', desc: 'Create and manage user login accounts' },
 ];
 
-export default function UsersView({ initialUsers }: UsersViewProps) {
+// Helper to extract month-year key and label from challan date (DD.MM.YY or YYYY-MM-DD)
+function parseChallanMonthKey(dateStr?: string): { key: string; label: string; year: number; month: number } | null {
+  if (!dateStr) return null;
+  const str = dateStr.trim();
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+
+  // Match DD.MM.YY or DD.MM.YYYY
+  const dotParts = str.split('.');
+  if (dotParts.length === 3) {
+    const m = parseInt(dotParts[1], 10);
+    let y = parseInt(dotParts[2], 10);
+    if (y < 100) y += 2000;
+    if (m >= 1 && m <= 12) {
+      const key = `${y}-${String(m).padStart(2, '0')}`;
+      return { key, label: `${monthNames[m - 1]} ${y}`, year: y, month: m };
+    }
+  }
+
+  // Match YYYY-MM-DD
+  const dashParts = str.split('-');
+  if (dashParts.length === 3) {
+    const y = parseInt(dashParts[0], 10);
+    const m = parseInt(dashParts[1], 10);
+    if (m >= 1 && m <= 12) {
+      const key = `${y}-${String(m).padStart(2, '0')}`;
+      return { key, label: `${monthNames[m - 1]} ${y}`, year: y, month: m };
+    }
+  }
+
+  // Fallback Date parser
+  const d = new Date(str);
+  if (!isNaN(d.getTime())) {
+    const m = d.getMonth() + 1;
+    const y = d.getFullYear();
+    const key = `${y}-${String(m).padStart(2, '0')}`;
+    return { key, label: `${monthNames[m - 1]} ${y}`, year: y, month: m };
+  }
+
+  return null;
+}
+
+export default function UsersView({ 
+  initialUsers,
+  initialChallans = []
+}: UsersViewProps) {
   const { user: currentUser } = useAuth();
   const [users, setUsers] = useState<UserItem[]>(initialUsers);
+  const [challans] = useState<ChallanRecord[]>(initialChallans);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRoleFilter, setSelectedRoleFilter] = useState<'all' | 'admin' | 'manager' | 'staff'>('all');
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
-  // Modal State
+  // Selected User for Sales History View
+  const [selectedUser, setSelectedUser] = useState<UserItem | null>(null);
+  const [userSalesSearchTerm, setUserSalesSearchTerm] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState<string>('all');
+  const [showPdfReport, setShowPdfReport] = useState(false);
+  const [activePreviewChallan, setActivePreviewChallan] = useState<ChallanRecord | null>(null);
+  const [expandedChallanKeys, setExpandedChallanKeys] = useState<Set<string>>(new Set());
+
+  const toggleRowExpand = (key: string) => {
+    setExpandedChallanKeys(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  };
+
+  // Modal State for Add / Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserItem | null>(null);
 
@@ -190,6 +274,9 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
         }
 
         setUsers(prev => prev.map(u => u.id === editingUser.id ? data.data : u));
+        if (selectedUser?.id === editingUser.id) {
+          setSelectedUser(data.data);
+        }
         showToast(`User "${payload.name}" updated successfully`);
       } else {
         // CREATE
@@ -228,6 +315,9 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
       const data = await res.json();
       if (res.ok && data.success) {
         setUsers(prev => prev.filter(u => u.id !== id));
+        if (selectedUser?.id === id) {
+          setSelectedUser(null);
+        }
         showToast(`User "${name}" deleted`);
       } else {
         alert(data.error || 'Failed to delete user');
@@ -239,7 +329,132 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
     }
   };
 
-  // Filtered list
+  // Helper to compute sales and challans metrics per user
+  const getUserMetrics = useMemo(() => {
+    const map = new Map<string, { challansCount: number; totalPieces: number; totalRevenue: number }>();
+
+    users.forEach(u => {
+      const uNameClean = (u.name || '').trim().toLowerCase();
+      // Challans where user is the dispatch person (D.P.) or sales person (S.P.)
+      let userChallans = challans.filter(c => 
+        (c.dispatchPerson || '').trim().toLowerCase() === uNameClean ||
+        (c.salesPerson || '').trim().toLowerCase() === uNameClean
+      );
+
+      // If user is Admin and has no specific name match, they manage all warehouse challans
+      if (userChallans.length === 0 && u.role === 'admin') {
+        userChallans = challans;
+      }
+
+      let totalPieces = 0;
+      let totalRevenue = 0;
+
+      userChallans.forEach(c => {
+        const pc = Number(c.totalPieces) || 
+          (c.items ? c.items.reduce((sum, it) => sum + (Number(it.pc) || 0), 0) : 0);
+        totalPieces += pc;
+
+        const rev = Number(c.totalAmount) || 
+          (c.items ? c.items.reduce((sum, it) => sum + ((Number(it.rate) || 0) * (Number(it.pc) || 0)), 0) : 0);
+        totalRevenue += rev;
+      });
+
+      map.set(u.id, {
+        challansCount: userChallans.length,
+        totalPieces,
+        totalRevenue
+      });
+    });
+
+    return map;
+  }, [users, challans]);
+
+  // Available unique months for selected user
+  const availableMonths = useMemo(() => {
+    if (!selectedUser) return [];
+    const uNameClean = (selectedUser.name || '').trim().toLowerCase();
+    let userChallans = challans.filter(c => 
+      (c.dispatchPerson || '').trim().toLowerCase() === uNameClean ||
+      (c.salesPerson || '').trim().toLowerCase() === uNameClean
+    );
+
+    if (userChallans.length === 0 && selectedUser.role === 'admin') {
+      userChallans = challans;
+    }
+
+    const map = new Map<string, string>();
+    userChallans.forEach(c => {
+      const parsed = parseChallanMonthKey(c.date);
+      if (parsed) {
+        map.set(parsed.key, parsed.label);
+      }
+    });
+
+    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+  }, [selectedUser, challans]);
+
+  // Challans for selected user (filtered by month & search term)
+  const selectedUserChallans = useMemo(() => {
+    if (!selectedUser) return [];
+    const uNameClean = (selectedUser.name || '').trim().toLowerCase();
+    let list = challans.filter(c => 
+      (c.dispatchPerson || '').trim().toLowerCase() === uNameClean ||
+      (c.salesPerson || '').trim().toLowerCase() === uNameClean
+    );
+
+    if (list.length === 0 && selectedUser.role === 'admin') {
+      list = challans;
+    }
+
+    // Filter by selected month
+    if (selectedMonth !== 'all') {
+      list = list.filter(c => {
+        const parsed = parseChallanMonthKey(c.date);
+        return parsed && parsed.key === selectedMonth;
+      });
+    }
+
+    // Filter by search term
+    if (userSalesSearchTerm.trim()) {
+      const lower = userSalesSearchTerm.toLowerCase();
+      list = list.filter(c => 
+        c.challanNo?.toLowerCase().includes(lower) ||
+        c.partyName?.toLowerCase().includes(lower) ||
+        c.salesPerson?.toLowerCase().includes(lower) ||
+        c.dispatchPerson?.toLowerCase().includes(lower) ||
+        c.items?.some(it => 
+          it.code?.toLowerCase().includes(lower) || 
+          it.grade?.toLowerCase().includes(lower) ||
+          it.size?.toLowerCase().includes(lower)
+        )
+      );
+    }
+
+    return list;
+  }, [selectedUser, challans, selectedMonth, userSalesSearchTerm]);
+
+  // Stats for currently selected user
+  const selectedUserStats = useMemo(() => {
+    let pieces = 0;
+    let revenue = 0;
+    selectedUserChallans.forEach(c => {
+      const pc = Number(c.totalPieces) || 
+        (c.items ? c.items.reduce((s, it) => s + (Number(it.pc) || 0), 0) : 0);
+      pieces += pc;
+
+      const rev = Number(c.totalAmount) || 
+        (c.items ? c.items.reduce((s, it) => s + ((Number(it.rate) || 0) * (Number(it.pc) || 0)), 0) : 0);
+      revenue += rev;
+    });
+
+    return {
+      challansCount: selectedUserChallans.length,
+      totalPieces: pieces,
+      totalRevenue: revenue
+    };
+  }, [selectedUserChallans]);
+
+  // Filtered list for search and role tabs
   const filteredUsers = useMemo(() => {
     return users.filter(u => {
       const matchesRole = selectedRoleFilter === 'all' || u.role === selectedRoleFilter;
@@ -284,6 +499,867 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
     }
   };
 
+  // Reusable Create/Edit User Modal
+  const renderCreateEditModal = () => {
+    if (!isModalOpen) return null;
+    return (
+      <div 
+        className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-in fade-in duration-200"
+        onClick={() => setIsModalOpen(false)}
+      >
+        <div 
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-xl bg-bg-secondary border border-glass-border rounded-3xl p-5 sm:p-7 shadow-2xl flex flex-col gap-5 max-h-[92vh] overflow-y-auto"
+        >
+          {/* Modal Header */}
+          <div className="flex items-center justify-between pb-3 border-b border-glass-border">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center">
+                <UserCog size={20} />
+              </div>
+              <div>
+                <h3 className="font-bold text-base sm:text-lg text-text-primary">
+                  {editingUser ? 'Edit User Credentials' : 'Create New User Account'}
+                </h3>
+                <p className="text-[0.68rem] text-text-muted">
+                  Warehouse staff or manager credentials used for signing in
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="p-1.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+            >
+              <X size={18} />
+            </button>
+          </div>
+
+          {formError && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs flex items-center gap-2">
+              <AlertCircle size={16} className="shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmitUser} className="flex flex-col gap-4">
+            {/* Full Name */}
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-semibold text-text-secondary">Full Name *</label>
+              <input
+                type="text"
+                required
+                value={formName}
+                onChange={(e) => setFormName(e.target.value)}
+                placeholder="e.g. Shruti Chakraborty / Rahul Kumar"
+                className="glass-input text-xs font-medium py-2.5 rounded-xl"
+                autoFocus
+              />
+            </div>
+
+            {/* Mobile / Login ID */}
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-semibold text-text-secondary">
+                Mobile Number (Login ID) *
+              </label>
+              <div className="relative">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted text-xs font-mono font-semibold">
+                  +91
+                </span>
+                <input
+                  type="tel"
+                  required
+                  maxLength={10}
+                  value={formPhone}
+                  onChange={(e) => setFormPhone(e.target.value.replace(/\D/g, ''))}
+                  placeholder="9876543210"
+                  className="glass-input !pl-12 text-xs font-mono font-semibold tracking-wider py-2.5 rounded-xl w-full"
+                />
+              </div>
+            </div>
+
+            {/* Password */}
+            <div className="flex flex-col gap-1.5">
+              <label className="text-xs font-semibold text-text-secondary flex items-center justify-between">
+                <span>
+                  Password {editingUser ? <span className="text-text-muted font-normal">(Leave blank to keep current)</span> : '*'}
+                </span>
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required={!editingUser}
+                  value={formPassword}
+                  onChange={(e) => setFormPassword(e.target.value)}
+                  placeholder={editingUser ? '••••••••' : 'Set login password (min 4 characters)'}
+                  className="glass-input text-xs font-medium py-2.5 rounded-xl w-full pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer p-1"
+                >
+                  {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+            </div>
+
+            {/* Role Selection */}
+            <div className="flex flex-col gap-2">
+              <label className="text-xs font-semibold text-text-secondary">Account Role</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { role: 'staff', label: 'Staff', desc: 'Standard warehouse operator' },
+                  { role: 'manager', label: 'Manager', desc: 'Can manage billing & stock' },
+                  { role: 'admin', label: 'Admin', desc: 'Full system access & users' }
+                ].map((item) => (
+                  <button
+                    key={item.role}
+                    type="button"
+                    onClick={() => handleRoleChange(item.role as 'admin' | 'manager' | 'staff')}
+                    className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col gap-1 ${
+                      formRole === item.role
+                        ? 'bg-purple-600/15 border-purple-500/50 shadow-xs'
+                        : 'bg-white/5 border-glass-border hover:bg-white/10'
+                    }`}
+                  >
+                    <span className="font-bold text-xs capitalize text-text-primary">{item.label}</span>
+                    <span className="text-[0.62rem] text-text-muted leading-tight">{item.desc}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Allowed Menus & Permissions */}
+            <div className="flex flex-col gap-2 pt-1 border-t border-glass-border">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-text-secondary">
+                  Accessible Modules & Permissions
+                </label>
+                <span className="text-[0.68rem] text-text-muted">
+                  {formAllowedMenus.length} of {MENU_DEFINITIONS.length} allowed
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {MENU_DEFINITIONS.map((m) => {
+                  const isChecked = formAllowedMenus.includes(m.id);
+                  return (
+                    <div
+                      key={m.id}
+                      onClick={() => toggleMenuPermission(m.id)}
+                      className={`p-2.5 rounded-xl border cursor-pointer transition-all flex items-start gap-2.5 ${
+                        isChecked
+                          ? 'bg-blue-600/10 border-blue-500/40'
+                          : 'bg-white/[0.02] border-glass-border hover:bg-white/5 opacity-60'
+                      }`}
+                    >
+                      <div className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                        isChecked ? 'bg-blue-600 border-blue-600 text-white' : 'border-glass-border bg-bg-secondary'
+                      }`}>
+                        {isChecked && <Check size={11} strokeWidth={3} />}
+                      </div>
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-semibold text-xs text-text-primary leading-tight">{m.label}</span>
+                        <span className="text-[0.62rem] text-text-muted leading-tight">{m.desc}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Branch & Status */}
+            <div className="grid grid-cols-2 gap-3 pt-1 border-t border-glass-border">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-text-secondary">Branch Hub</label>
+                <input
+                  type="text"
+                  value={formBranch}
+                  onChange={(e) => setFormBranch(e.target.value)}
+                  placeholder="Delhi"
+                  className="glass-input text-xs py-2 rounded-xl"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs font-semibold text-text-secondary">Account Status</label>
+                <select
+                  value={formIsActive ? 'active' : 'inactive'}
+                  onChange={(e) => setFormIsActive(e.target.value === 'active')}
+                  className="glass-input text-xs py-2 rounded-xl bg-bg-secondary cursor-pointer"
+                >
+                  <option value="active">Active (Can Login)</option>
+                  <option value="inactive">Disabled (Blocked)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-glass-border">
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="py-2 px-4 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="btn-primary py-2 px-5 rounded-xl text-xs font-semibold cursor-pointer shadow-md flex items-center gap-2 disabled:opacity-50"
+              >
+                {isSubmitting ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 size={15} />
+                    <span>{editingUser ? 'Save Changes' : 'Create User'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  };
+
+  // Reusable Printable Monthly Sales Statement Modal
+  const renderPdfReportModal = () => {
+    if (!showPdfReport || !selectedUser) return null;
+    const periodLabel = selectedMonth === 'all' 
+      ? 'All Recorded Months' 
+      : (availableMonths.find(m => m[0] === selectedMonth)?.[1] || selectedMonth);
+
+    return (
+      <div 
+        className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex flex-col p-2 sm:p-5 overflow-y-auto"
+        onClick={() => setShowPdfReport(false)}
+      >
+        {/* Top Control Bar (Hidden in Print) */}
+        <div 
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-[840px] mx-auto mb-3 flex flex-wrap items-center justify-between gap-3 bg-bg-secondary p-3 rounded-2xl border border-glass-border shadow-lg print:hidden"
+        >
+          <div className="flex items-center gap-2">
+            <FileDown size={18} className="text-purple-500" />
+            <div>
+              <span className="font-bold text-sm text-text-primary block">
+                User Sales & Dispatches Statement
+              </span>
+              <span className="text-[0.68rem] text-text-muted">
+                {selectedUser.name} ({selectedUser.role.toUpperCase()}) • Period: {periodLabel}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="btn-primary py-2 px-4 rounded-xl text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-md"
+            >
+              <Printer size={15} />
+              <span>Print / Save as PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowPdfReport(false)}
+              className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+              title="Close"
+            >
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        {/* Printable Document (A4 Style) */}
+        <div 
+          id="printable-sales-report"
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-[840px] mx-auto bg-white text-slate-900 rounded-2xl p-6 sm:p-8 shadow-2xl border border-slate-200 font-sans text-xs"
+        >
+          {/* Header */}
+          <div className="flex items-start justify-between border-b-2 border-slate-900 pb-3 mb-4">
+            <div>
+              <h1 className="text-xl font-black tracking-wide text-slate-900 uppercase">
+                GODOWN WAREHOUSE
+              </h1>
+              <p className="text-[0.72rem] text-slate-600 font-medium">
+                Warehouse Inventory & Dispatches Management
+              </p>
+              <p className="text-[0.68rem] text-slate-500">
+                Delhi Hub • Ph: +91 9876543210
+              </p>
+            </div>
+
+            <div className="text-right">
+              <span className="inline-block px-3 py-1 bg-slate-900 text-white font-bold text-xs uppercase tracking-wider rounded-md mb-1">
+                User Sales Statement
+              </span>
+              <p className="text-[0.7rem] text-slate-600">
+                Date: {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+              </p>
+              <p className="text-[0.7rem] font-bold text-slate-800">
+                Period: {periodLabel}
+              </p>
+            </div>
+          </div>
+
+          {/* User Metadata & Summary Card */}
+          <div className="grid grid-cols-2 gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200 mb-4">
+            <div>
+              <span className="text-[0.65rem] font-bold text-slate-500 uppercase tracking-wider block">
+                Warehouse User Details
+              </span>
+              <span className="text-sm font-black text-slate-900 block mt-0.5">
+                {selectedUser.name} <span className="text-xs uppercase font-bold text-purple-700">({selectedUser.role})</span>
+              </span>
+              <span className="text-[0.72rem] text-slate-600 font-medium">
+                Branch: {selectedUser.branch || 'Delhi'} • Ph: +91 {selectedUser.phone}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-end gap-6 text-right">
+              <div>
+                <span className="text-[0.65rem] font-bold text-slate-500 uppercase tracking-wider block">
+                  Total Challans
+                </span>
+                <span className="text-base font-black text-slate-900">
+                  {selectedUserStats.challansCount}
+                </span>
+              </div>
+              <div className="border-l border-slate-300 pl-4">
+                <span className="text-[0.65rem] font-bold text-slate-500 uppercase tracking-wider block">
+                  Dispatched (PC)
+                </span>
+                <span className="text-base font-black text-blue-700">
+                  {selectedUserStats.totalPieces.toLocaleString('en-IN')} PC
+                </span>
+              </div>
+              <div className="border-l border-slate-300 pl-4">
+                <span className="text-[0.65rem] font-bold text-slate-500 uppercase tracking-wider block">
+                  Total Revenue
+                </span>
+                <span className="text-base font-black text-emerald-800">
+                  ₹{selectedUserStats.totalRevenue.toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Itemized Challans Table */}
+          <div className="mb-6 overflow-hidden rounded-lg border border-slate-300">
+            <table className="w-full text-left border-collapse text-[0.72rem]">
+              <thead>
+                <tr className="bg-slate-100 border-b border-slate-300 text-slate-700 font-bold uppercase tracking-wider text-[0.65rem]">
+                  <th className="py-2 px-2.5 w-8">#</th>
+                  <th className="py-2 px-2.5">Challan #</th>
+                  <th className="py-2 px-2.5">Date</th>
+                  <th className="py-2 px-2.5">Party / Customer</th>
+                  <th className="py-2 px-2.5">Products / Variations</th>
+                  <th className="py-2 px-2.5 text-center">PC</th>
+                  <th className="py-2 px-2.5 text-right">Amount (₹)</th>
+                  <th className="py-2 px-2.5 text-center">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {selectedUserChallans.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-6 text-center text-slate-500 italic">
+                      No challans recorded for this user in selected period.
+                    </td>
+                  </tr>
+                ) : (
+                  selectedUserChallans.map((ch, idx) => {
+                    const pc = Number(ch.totalPieces) || 
+                      (ch.items ? ch.items.reduce((s, it) => s + (Number(it.pc) || 0), 0) : 0);
+                    const amount = Number(ch.totalAmount) || 
+                      (ch.items ? ch.items.reduce((s, it) => s + ((Number(it.rate) || 0) * (Number(it.pc) || 0)), 0) : 0);
+
+                    return (
+                      <tr key={idx} className="hover:bg-slate-50">
+                        <td className="py-2 px-2.5 font-mono text-slate-500">{idx + 1}</td>
+                        <td className="py-2 px-2.5 font-bold font-mono text-slate-900">{ch.challanNo}</td>
+                        <td className="py-2 px-2.5 text-slate-700 whitespace-nowrap">{ch.date}</td>
+                        <td className="py-2 px-2.5 font-semibold text-slate-900">
+                          <div>{ch.partyName}</div>
+                          {ch.delivery && (
+                            <div className="text-[0.65rem] text-slate-500">Dest: {ch.delivery}</div>
+                          )}
+                        </td>
+                        <td className="py-2 px-2.5 text-[0.68rem] text-slate-700">
+                          {ch.items && ch.items.length > 0 ? (
+                            ch.items.map((it, i) => (
+                              <span key={i} className="inline-block mr-1.5 font-mono">
+                                <strong>{it.code}</strong>{it.size ? ` (${it.size})` : ''}: {it.pc} PC{i < ch.items.length - 1 ? ',' : ''}
+                              </span>
+                            ))
+                          ) : '—'}
+                        </td>
+                        <td className="py-2 px-2.5 text-center font-bold font-mono text-blue-700 whitespace-nowrap">
+                          {pc} PC
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-bold font-mono text-emerald-800 whitespace-nowrap">
+                          ₹{amount.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                          <span className="px-1.5 py-0.5 rounded text-[0.62rem] font-bold bg-slate-200 text-slate-800 uppercase">
+                            {ch.status || 'ISSUED'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+              <tfoot>
+                <tr className="bg-slate-100 font-bold border-t-2 border-slate-300 text-slate-900">
+                  <td colSpan={5} className="py-2.5 px-2.5 uppercase tracking-wide">
+                    Total Summary ({selectedUserChallans.length} Challans)
+                  </td>
+                  <td className="py-2.5 px-2.5 text-center font-mono text-blue-800 text-xs">
+                    {selectedUserStats.totalPieces.toLocaleString('en-IN')} PC
+                  </td>
+                  <td className="py-2.5 px-2.5 text-right font-mono text-emerald-900 text-xs">
+                    ₹{selectedUserStats.totalRevenue.toLocaleString('en-IN')}
+                  </td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+
+          {/* Signature & Seal Footer */}
+          <div className="grid grid-cols-2 gap-10 pt-4 border-t border-slate-300 text-[0.72rem] text-slate-600">
+            <div>
+              <p className="font-semibold text-slate-800 mb-6">Generated By: Warehouse Admin</p>
+              <div className="border-t border-dashed border-slate-400 pt-1 w-44">
+                Authorized Signatory & Seal
+              </div>
+            </div>
+            <div className="text-right">
+              <p className="font-semibold text-slate-800 mb-6">Account Holder: {selectedUser.name}</p>
+              <div className="border-t border-dashed border-slate-400 pt-1 w-44 ml-auto">
+                Signature
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // -------------------------------------------------------------
+  // VIEW 1: WHEN A USER IS SELECTED (INLINE INSIDE PAGE LAYOUT)
+  // Shows User's sales & dispatches records with month filter & PDF export
+  // -------------------------------------------------------------
+  if (selectedUser) {
+    return (
+      <div className="flex flex-col gap-4 max-w-7xl mx-auto pb-12 animate-in fade-in duration-150">
+        {/* Toast Notification */}
+        {successToast && (
+          <div className="fixed top-5 right-5 z-50 bg-emerald-600 text-white px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-semibold animate-in fade-in slide-in-from-top-4 duration-200">
+            <CheckCircle2 size={16} />
+            <span>{successToast}</span>
+          </div>
+        )}
+
+        {/* Compact Top Navigation Bar */}
+        <div className="bg-bg-secondary/80 backdrop-blur-md border border-glass-border rounded-2xl p-3 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          {/* Back button & User Profile Header */}
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedUser(null);
+                setUserSalesSearchTerm('');
+                setSelectedMonth('all');
+              }}
+              className="py-1.5 px-2.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+              title="Back to all Users"
+            >
+              <ArrowLeft size={16} />
+              <span className="hidden sm:inline">Back to Users</span>
+            </button>
+            
+            <div className="h-4 w-[1px] bg-glass-border hidden sm:block" />
+
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
+                selectedUser.role === 'admin'
+                  ? 'bg-purple-500/15 text-purple-500'
+                  : selectedUser.role === 'manager'
+                  ? 'bg-amber-500/15 text-amber-500'
+                  : 'bg-blue-500/15 text-blue-500'
+              }`}>
+                {selectedUser.name.slice(0, 2).toUpperCase()}
+              </div>
+              <div className="flex flex-col min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-bold text-sm sm:text-base text-text-primary truncate">
+                    {selectedUser.name}
+                  </h2>
+                  {getRoleBadge(selectedUser.role)}
+                </div>
+                <span className="text-[0.68rem] text-text-muted truncate">
+                  Branch: {selectedUser.branch || 'Delhi'} • Mobile: +91 {selectedUser.phone}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Action Tools: Month Selector, PDF Export, Edit User */}
+          <div className="flex items-center gap-2 flex-wrap ml-auto">
+            {/* Month Filter Dropdown */}
+            <div className="flex items-center gap-1.5 bg-bg-tertiary border border-glass-border rounded-xl px-2.5 py-1.5 text-xs">
+              <Calendar size={13} className="text-purple-500 shrink-0" />
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="bg-transparent border-none outline-none text-xs font-semibold text-text-primary cursor-pointer pr-1"
+                title="Select month to filter sales records"
+              >
+                <option value="all">All Months</option>
+                {availableMonths.map(([key, label]) => (
+                  <option key={key} value={key} className="bg-bg-secondary text-text-primary">
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Export Monthly PDF Button */}
+            <button
+              type="button"
+              onClick={() => setShowPdfReport(true)}
+              className="btn-primary py-1.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm cursor-pointer"
+              title="Download / Export Monthly Sales PDF Report"
+            >
+              <FileDown size={14} />
+              <span className="hidden sm:inline">Export PDF</span>
+            </button>
+
+            {/* Edit User Button */}
+            <button
+              type="button"
+              onClick={() => handleOpenEditModal(selectedUser)}
+              className="py-1.5 px-2.5 rounded-xl border border-glass-border text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer flex items-center gap-1.5 transition-colors"
+            >
+              <Edit3 size={13} />
+              <span className="hidden sm:inline">Edit</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Compact 3 KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="glass-panel p-3 rounded-2xl border border-glass-border flex items-center gap-3 shadow-xs">
+            <div className="w-9 h-9 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center shrink-0">
+              <FileText size={18} />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[0.68rem] text-text-muted font-medium uppercase tracking-wider">
+                Total Challans Handled
+              </span>
+              <span className="text-xl font-bold font-mono text-text-primary">
+                {selectedUserStats.challansCount}
+              </span>
+            </div>
+          </div>
+
+          <div className="glass-panel p-3 rounded-2xl border border-glass-border flex items-center gap-3 shadow-xs">
+            <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+              <Package size={18} />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[0.68rem] text-text-muted font-medium uppercase tracking-wider">
+                Total Dispatched PC
+              </span>
+              <span className="text-xl font-bold font-mono text-blue-500">
+                {selectedUserStats.totalPieces.toLocaleString('en-IN')} <span className="text-xs font-normal">PC</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="glass-panel p-3 rounded-2xl border border-glass-border flex items-center gap-3 shadow-xs">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+              <IndianRupee size={18} />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[0.68rem] text-text-muted font-medium uppercase tracking-wider">
+                Total Sales Value
+              </span>
+              <span className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+                ₹{selectedUserStats.totalRevenue.toLocaleString('en-IN')}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Compact Table Container */}
+        <div className="glass-panel rounded-2xl border border-glass-border overflow-hidden shadow-sm flex flex-col">
+          {/* Table Controls / Search Bar */}
+          <div className="p-3 border-b border-glass-border flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-white/[0.02]">
+            <div className="flex items-center gap-2">
+              <TrendingUp size={16} className="text-purple-500" />
+              <h3 className="font-bold text-xs sm:text-sm text-text-primary">
+                Sales & Dispatches History
+              </h3>
+              <span className="text-[0.68rem] text-text-muted font-medium">
+                ({selectedUserChallans.length} {selectedUserChallans.length === 1 ? 'challan' : 'challans'})
+              </span>
+            </div>
+
+            <div className="relative flex-1 max-w-sm">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" size={13} />
+              <input
+                type="text"
+                placeholder="Search by Challan #, Party, shade or S.P..."
+                value={userSalesSearchTerm}
+                onChange={(e) => setUserSalesSearchTerm(e.target.value)}
+                style={{ paddingLeft: '2.25rem' }}
+                className="glass-input !pl-9 pr-7 py-1.5 rounded-xl text-xs font-medium w-full"
+              />
+              {userSalesSearchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setUserSalesSearchTerm('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* FULL DATA TABLE (COMPACT SINGLE-LINE HEIGHT) */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[850px]">
+              <thead>
+                <tr className="border-b border-glass-border bg-white/[0.02] text-[0.65rem] uppercase tracking-wider font-semibold text-text-muted">
+                  <th className="py-2.5 px-3 w-[4%]">#</th>
+                  <th className="py-2.5 px-3 w-[12%]">Challan No.</th>
+                  <th className="py-2.5 px-3 w-[11%]">Date</th>
+                  <th className="py-2.5 px-3 w-[22%]">Party / Customer</th>
+                  <th className="py-2.5 px-3 w-[26%]">Products & Variations</th>
+                  <th className="py-2.5 px-3 text-center w-[9%]">Dispatched</th>
+                  <th className="py-2.5 px-3 text-right w-[10%]">Amount (₹)</th>
+                  <th className="py-2.5 px-3 text-center w-[7%]">Status</th>
+                  <th className="py-2.5 px-3 text-right w-[6%]">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-glass-border/40 text-xs">
+                {selectedUserChallans.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="py-12 text-center text-text-muted">
+                      <div className="flex flex-col items-center justify-center gap-1.5">
+                        <FileText size={26} className="text-text-muted opacity-40" />
+                        <span className="font-semibold text-xs text-text-primary">
+                          {userSalesSearchTerm ? 'No matching challans found' : 'No Sales or Challans Recorded For Selected Period'}
+                        </span>
+                        <p className="text-[0.7rem] text-text-muted max-w-sm">
+                          {userSalesSearchTerm
+                            ? `No delivery challan matches "${userSalesSearchTerm}".`
+                            : `Try selecting "All Months" from the dropdown above or create new challans handled by ${selectedUser.name}.`}
+                        </p>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  selectedUserChallans.map((ch, idx) => {
+                    const pc = Number(ch.totalPieces) || 
+                      (ch.items ? ch.items.reduce((s, it) => s + (Number(it.pc) || 0), 0) : 0);
+                    const amount = Number(ch.totalAmount) || 
+                      (ch.items ? ch.items.reduce((s, it) => s + ((Number(it.rate) || 0) * (Number(it.pc) || 0)), 0) : 0);
+                    const rowKey = ch.id || ch.challanNo || String(idx);
+                    const isExpanded = expandedChallanKeys.has(rowKey);
+
+                    return (
+                      <React.Fragment key={rowKey}>
+                        <tr
+                          className={`hover:bg-purple-500/[0.03] transition-colors group cursor-pointer ${
+                            isExpanded ? 'bg-purple-500/[0.04]' : ''
+                          }`}
+                          onClick={() => toggleRowExpand(rowKey)}
+                        >
+                          {/* Index */}
+                          <td className="py-2 px-3 font-mono text-text-muted font-bold text-[0.7rem]">
+                            {idx + 1}
+                          </td>
+
+                          {/* Challan No */}
+                          <td className="py-2 px-3 font-mono font-bold text-text-primary text-xs">
+                            {ch.challanNo}
+                          </td>
+
+                          {/* Date */}
+                          <td className="py-2 px-3 text-text-secondary whitespace-nowrap font-medium text-[0.72rem]">
+                            <div className="flex items-center gap-1">
+                              <Calendar size={12} className="text-text-muted shrink-0" />
+                              <span>{ch.date}</span>
+                            </div>
+                          </td>
+
+                          {/* Party */}
+                          <td className="py-2 px-3">
+                            <div className="flex flex-col">
+                              <span className="font-bold text-text-primary text-xs">
+                                {ch.partyName}
+                              </span>
+                              {ch.delivery && (
+                                <span className="text-[0.65rem] text-text-muted">
+                                  Dest: {ch.delivery}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Products / Items - Clean Single-Line with Expand Trigger */}
+                          <td className="py-2 px-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            {ch.items && ch.items.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => toggleRowExpand(rowKey)}
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer border transition-all ${
+                                  isExpanded
+                                    ? 'bg-purple-600 text-white border-purple-700 shadow-xs'
+                                    : 'bg-white/5 hover:bg-white/10 text-text-primary border-glass-border hover:border-purple-500/40'
+                                }`}
+                                title="Click to view all products & variations below"
+                              >
+                                <Package size={13} className={isExpanded ? 'text-white' : 'text-purple-500'} />
+                                <span>{ch.items.length} {ch.items.length === 1 ? 'Product' : 'Products'}</span>
+                                <span className="text-[0.68rem] opacity-75 font-mono">({pc} PC)</span>
+                                {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                              </button>
+                            ) : (
+                              <span className="text-text-muted italic text-[0.65rem]">—</span>
+                            )}
+                          </td>
+
+                          {/* Pieces */}
+                          <td className="py-2 px-3 text-center font-bold text-blue-500 font-mono text-xs whitespace-nowrap">
+                            {pc} PC
+                          </td>
+
+                          {/* Amount */}
+                          <td className="py-2 px-3 text-right font-bold text-emerald-600 dark:text-emerald-400 font-mono text-xs whitespace-nowrap">
+                            {amount > 0 ? `₹${amount.toLocaleString('en-IN')}` : '—'}
+                          </td>
+
+                          {/* Status */}
+                          <td className="py-2 px-3 text-center whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded-md text-[0.62rem] font-bold bg-emerald-500/15 text-emerald-500 uppercase tracking-wider">
+                              {ch.status || 'Issued'}
+                            </span>
+                          </td>
+
+                          {/* Actions / Print */}
+                          <td className="py-2 px-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => setActivePreviewChallan(ch)}
+                              className="py-1 px-2 rounded-lg bg-white/5 hover:bg-purple-500 hover:text-white border border-glass-border text-[0.68rem] font-semibold text-text-primary inline-flex items-center gap-1 cursor-pointer transition-all shadow-xs"
+                              title="View & Print Challan Slip"
+                            >
+                              <Printer size={11} />
+                              <span>Print</span>
+                            </button>
+                          </td>
+                        </tr>
+
+                        {/* Collapsible Product Details Row (Shown below when clicked) */}
+                        {isExpanded && (
+                          <tr className="bg-bg-tertiary/70 border-b border-glass-border/60 animate-in fade-in duration-150">
+                            <td colSpan={9} className="p-3 pl-4 sm:pl-10">
+                              <div className="flex flex-col gap-2">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[0.68rem] font-bold uppercase tracking-wider text-text-muted flex items-center gap-1.5">
+                                    <Package size={13} className="text-purple-500" />
+                                    Challan #{ch.challanNo} Dispatched Products ({ch.items?.length || 0} variations • {pc} Total PC)
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRowExpand(rowKey)}
+                                    className="text-[0.68rem] text-text-muted hover:text-text-primary flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <X size={12} />
+                                    <span>Close</span>
+                                  </button>
+                                </div>
+
+                                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2">
+                                  {ch.items?.map((it, itIdx) => (
+                                    <div 
+                                      key={itIdx}
+                                      className="p-2 rounded-xl bg-bg-secondary border border-glass-border flex flex-col gap-0.5 shadow-2xs"
+                                    >
+                                      <div className="flex items-center justify-between">
+                                        <span className="font-mono font-bold text-xs text-text-primary">{it.code}</span>
+                                        <span className="text-blue-500 font-bold font-mono text-xs">{it.pc} PC</span>
+                                      </div>
+                                      <div className="flex items-center justify-between text-[0.65rem] text-text-muted">
+                                        <span>{it.size || '8x4'} • {it.grade || 'classic'}</span>
+                                        {it.rate ? <span>₹{it.rate}</span> : null}
+                                      </div>
+                                      {it.batch && (
+                                        <span className="text-[0.62rem] text-amber-500/80 font-mono">B: {it.batch}</span>
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
+                )}
+              </tbody>
+              {selectedUserChallans.length > 0 && (
+                <tfoot>
+                  <tr className="border-t-2 border-glass-border bg-white/[0.03] font-bold text-xs">
+                    <td colSpan={5} className="py-2.5 px-3 text-text-primary">
+                      Total Summary ({selectedUserChallans.length} Challans)
+                    </td>
+                    <td className="py-2.5 px-3 text-center font-bold font-mono text-blue-500 text-xs sm:text-sm">
+                      {selectedUserStats.totalPieces.toLocaleString('en-IN')} PC
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-bold font-mono text-emerald-600 dark:text-emerald-400 text-xs sm:text-sm">
+                      ₹{selectedUserStats.totalRevenue.toLocaleString('en-IN')}
+                    </td>
+                    <td colSpan={2}></td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </div>
+
+        {/* Modals inside Selected User View */}
+        {renderCreateEditModal()}
+        {renderPdfReportModal()}
+        {activePreviewChallan && (
+          <ChallanPrintPreview
+            challan={activePreviewChallan}
+            onClose={() => setActivePreviewChallan(null)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // -------------------------------------------------------------
+  // VIEW 2: MAIN USERS PAGE (CARDS GRID OR TABLE VIEW)
+  // -------------------------------------------------------------
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto pb-12">
       {/* Toast Notification */}
@@ -305,7 +1381,7 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
               Users & Logins
             </h1>
             <p className="text-xs text-text-muted mt-0.5">
-              Create warehouse users, manage credentials, and assign menu permissions
+              Create warehouse users, manage credentials, and view handled sales & dispatches
             </p>
           </div>
         </div>
@@ -371,40 +1447,42 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
         </div>
       </div>
 
-      {/* Users Table Panel */}
-      <div className="glass-panel rounded-3xl border border-glass-border overflow-hidden shadow-lg flex flex-col">
-        {/* Search & Role Filter Tabs */}
-        <div className="p-3.5 sm:p-4 border-b border-glass-border flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" size={15} />
-            <input
-              type="text"
-              placeholder="Search user by name, mobile, branch..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="glass-input !pl-10 pr-8 py-2 rounded-xl text-xs font-medium w-full"
-            />
-            {searchTerm && (
-              <button
-                type="button"
-                onClick={() => setSearchTerm('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
-              >
-                <X size={14} />
-              </button>
-            )}
-          </div>
+      {/* Control Bar: Search + Role Filter + View Mode Switcher */}
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white/[0.02] p-2 rounded-2xl border border-glass-border">
+        {/* Search */}
+        <div className="relative flex-1 max-w-md">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" size={15} />
+          <input
+            type="text"
+            placeholder="Search user by name, mobile, branch..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            style={{ paddingLeft: '2.5rem' }}
+            className="glass-input !pl-10 pr-8 py-2 rounded-xl text-xs font-medium w-full"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
 
-          {/* Role Filters */}
-          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-white/5 border border-glass-border self-start sm:self-auto text-xs font-semibold">
+        {/* Right side: Role Filter + View Mode Switcher */}
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
+          {/* Role Filter Tabs */}
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-white/5 border border-glass-border text-xs font-semibold">
             {(['all', 'admin', 'manager', 'staff'] as const).map((r) => (
               <button
                 key={r}
                 type="button"
                 onClick={() => setSelectedRoleFilter(r)}
-                className={`py-1 px-3 rounded-lg capitalize transition-colors ${
+                className={`py-1 px-2.5 rounded-lg capitalize transition-colors cursor-pointer ${
                   selectedRoleFilter === r
-                    ? 'bg-blue-600 text-white shadow-xs'
+                    ? 'bg-purple-600 text-white shadow-xs'
                     : 'text-text-muted hover:text-text-primary'
                 }`}
               >
@@ -412,424 +1490,397 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
               </button>
             ))}
           </div>
-        </div>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[760px]">
-            <thead>
-              <tr className="border-b border-glass-border bg-white/[0.02] text-[0.68rem] uppercase tracking-wider font-semibold text-text-muted">
-                <th className="py-3 px-4">User Name</th>
-                <th className="py-3 px-4">Mobile / Login ID</th>
-                <th className="py-3 px-4">Role</th>
-                <th className="py-3 px-4">Allowed Menus</th>
-                <th className="py-3 px-4">Branch</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-glass-border/40 text-xs">
-              {filteredUsers.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-text-muted">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center text-text-muted">
-                        <UserCog size={24} />
-                      </div>
-                      <span className="font-semibold text-sm text-text-primary">No Users Found</span>
-                      <p className="text-xs max-w-sm">
-                        {searchTerm
-                          ? `No user matches "${searchTerm}". Try a different search.`
-                          : 'No user accounts found. Click "+ Create User" to add one.'}
-                      </p>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filteredUsers.map((u) => {
-                  const isCurrent = currentUser?.phone === u.phone;
-                  const userMenus = Array.isArray(u.allowedMenus) && u.allowedMenus.length > 0
-                    ? u.allowedMenus
-                    : (u.role === 'admin' ? MENU_DEFINITIONS.map(m => m.id) : ['billing', 'parties', 'products']);
-
-                  return (
-                    <tr
-                      key={u.id}
-                      className="hover:bg-white/[0.02] transition-colors group"
-                    >
-                      {/* Name */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <div className="w-8 h-8 rounded-full bg-blue-500/10 text-blue-500 flex items-center justify-center font-bold text-xs uppercase shrink-0">
-                            {u.name.slice(0, 2)}
-                          </div>
-                          <div className="flex flex-col">
-                            <span className="font-bold text-text-primary text-xs sm:text-sm flex items-center gap-1.5">
-                              {u.name}
-                              {isCurrent && (
-                                <span className="text-[0.62rem] py-0.2 px-1.5 rounded-md bg-blue-500/20 text-blue-500 font-bold">
-                                  You
-                                </span>
-                              )}
-                            </span>
-                            <span className="text-[0.68rem] text-text-muted">
-                              {u.createdAt ? `Joined ${new Date(u.createdAt).toLocaleDateString('en-IN')}` : 'Active User'}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Phone / Mobile */}
-                      <td className="py-3.5 px-4 font-mono font-semibold">
-                        <a
-                          href={`tel:${u.phone}`}
-                          className="flex items-center gap-1.5 text-blue-500 hover:underline"
-                        >
-                          <Phone size={13} className="shrink-0" />
-                          <span>+91 {u.phone}</span>
-                        </a>
-                      </td>
-
-                      {/* Role */}
-                      <td className="py-3.5 px-4">
-                        {getRoleBadge(u.role)}
-                      </td>
-
-                      {/* Allowed Menus */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex flex-wrap gap-1 max-w-xs">
-                          {userMenus.length === MENU_DEFINITIONS.length ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[0.65rem] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                              <Check size={10} />
-                              <span>All Menus ({userMenus.length})</span>
-                            </span>
-                          ) : (
-                            userMenus.map((mId) => {
-                              const found = MENU_DEFINITIONS.find(m => m.id === mId);
-                              return (
-                                <span 
-                                  key={mId} 
-                                  className="px-1.5 py-0.5 rounded bg-white/5 border border-glass-border text-[0.65rem] text-text-secondary font-medium"
-                                >
-                                  {found?.label || mId}
-                                </span>
-                              );
-                            })
-                          )}
-                        </div>
-                      </td>
-
-                      {/* Branch */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-1.5 text-text-secondary">
-                          <Building2 size={13} className="shrink-0 text-text-muted" />
-                          <span className="font-medium">{u.branch || 'Delhi'}</span>
-                        </div>
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3.5 px-4">
-                        {u.isActive !== false ? (
-                          <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold text-[0.72rem]">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                            <span>Active</span>
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-rose-500 font-semibold text-[0.72rem]">
-                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-                            <span>Disabled</span>
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditModal(u)}
-                            className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
-                            title="Edit User, Permissions or Password"
-                          >
-                            <Edit3 size={15} />
-                          </button>
-
-                          <button
-                            type="button"
-                            disabled={deletingId === u.id || (u.role === 'admin' && adminCount <= 1)}
-                            onClick={() => handleDeleteUser(u.id, u.name)}
-                            className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-                            title={u.role === 'admin' && adminCount <= 1 ? "Cannot delete only admin" : "Delete User"}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+          {/* View Mode Toggle: Cards vs Table */}
+          <div className="flex items-center bg-bg-secondary p-1 rounded-xl border border-glass-border">
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`p-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                viewMode === 'cards'
+                  ? 'bg-purple-600 text-white shadow-xs'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Card Grid View"
+            >
+              <LayoutGrid size={14} />
+              <span className="hidden sm:inline">Cards</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`p-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                viewMode === 'table'
+                  ? 'bg-purple-600 text-white shadow-xs'
+                  : 'text-text-muted hover:text-text-primary'
+              }`}
+              title="Table View"
+            >
+              <List size={14} />
+              <span className="hidden sm:inline">Table</span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* CREATE / EDIT USER MODAL */}
-      {isModalOpen && (
-        <div 
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6 overflow-y-auto animate-in fade-in duration-200"
-          onClick={() => setIsModalOpen(false)}
-        >
-          <div 
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xl bg-bg-secondary border border-glass-border rounded-3xl p-5 sm:p-7 shadow-2xl flex flex-col gap-5 max-h-[92vh] overflow-y-auto"
-          >
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-glass-border">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center">
-                  <UserCog size={20} />
-                </div>
-                <div>
-                  <h3 className="font-bold text-base sm:text-lg text-text-primary">
-                    {editingUser ? 'Edit User & Permissions' : 'Create New User'}
-                  </h3>
-                  <p className="text-[0.68rem] text-text-muted">
-                    Warehouse staff login credentials & menu access control
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="p-1.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
-              >
-                <X size={18} />
-              </button>
+      {/* CARDS GRID VIEW */}
+      {viewMode === 'cards' ? (
+        filteredUsers.length === 0 ? (
+          <div className="glass-panel rounded-3xl p-12 text-center flex flex-col items-center justify-center gap-2 border border-glass-border">
+            <div className="w-12 h-12 rounded-2xl bg-white/5 flex items-center justify-center text-text-muted">
+              <UserCog size={24} />
             </div>
+            <span className="font-semibold text-sm text-text-primary">No Users Found</span>
+            <p className="text-xs text-text-muted max-w-sm">
+              {searchTerm
+                ? `No user matches "${searchTerm}".`
+                : 'Click "Create User" to add your first user account.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredUsers.map((u) => {
+              const metrics = getUserMetrics.get(u.id) || { challansCount: 0, totalPieces: 0, totalRevenue: 0 };
+              const initials = u.name
+                .split(' ')
+                .map(w => w[0])
+                .slice(0, 2)
+                .join('')
+                .toUpperCase() || 'US';
+              const isCurrent = currentUser?.id === u.id;
 
-            {formError && (
-              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs flex items-center gap-2">
-                <AlertCircle size={16} className="shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
+              return (
+                <div
+                  key={u.id}
+                  onClick={() => {
+                    setSelectedUser(u);
+                    setSelectedMonth('all');
+                  }}
+                  className="group relative glass-panel rounded-3xl p-5 border border-glass-border hover:border-purple-500/50 hover:shadow-xl hover:shadow-purple-500/5 transition-all duration-200 cursor-pointer flex flex-col justify-between overflow-hidden bg-gradient-to-b from-white/[0.03] to-transparent"
+                >
+                  {/* Accent Top Border Bar */}
+                  <div className={`absolute top-0 left-0 right-0 h-1 transition-opacity ${
+                    u.role === 'admin'
+                      ? 'bg-gradient-to-r from-purple-500 to-indigo-600 opacity-70 group-hover:opacity-100'
+                      : u.role === 'manager'
+                      ? 'bg-gradient-to-r from-amber-500 to-orange-600 opacity-70 group-hover:opacity-100'
+                      : 'bg-gradient-to-r from-blue-500 to-cyan-600 opacity-70 group-hover:opacity-100'
+                  }`} />
 
-            {/* Form */}
-            <form onSubmit={handleSubmitUser} className="flex flex-col gap-4">
-              {/* Name */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-text-secondary">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={formName}
-                  onChange={(e) => setFormName(e.target.value)}
-                  placeholder="e.g. Rahul Sharma"
-                  className="glass-input text-xs font-medium py-2.5 rounded-xl"
-                  autoFocus
-                />
-              </div>
+                  {/* Header Row */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center font-bold text-base shadow-sm shrink-0 group-hover:scale-105 transition-transform ${
+                        u.role === 'admin'
+                          ? 'bg-purple-500/20 text-purple-400 border-purple-500/30'
+                          : u.role === 'manager'
+                          ? 'bg-amber-500/20 text-amber-400 border-amber-500/30'
+                          : 'bg-blue-500/20 text-blue-400 border-blue-500/30'
+                      }`}>
+                        {initials}
+                      </div>
 
-              {/* Mobile Number - Clean Input Group (Fixes Alignment Issue) */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-text-secondary flex items-center justify-between">
-                  <span>Mobile Number (Login ID) *</span>
-                  <span className="text-[0.68rem] text-text-muted">Used to sign in</span>
-                </label>
-                <div className="flex items-center rounded-xl overflow-hidden border border-glass-border focus-within:border-blue-500 bg-black/20 dark:bg-black/25 transition-colors">
-                  <span className="px-3.5 py-2.5 bg-white/5 border-r border-glass-border text-xs font-mono text-text-muted font-bold select-none shrink-0">
-                    +91
-                  </span>
-                  <input
-                    type="tel"
-                    required
-                    maxLength={10}
-                    value={formPhone}
-                    onChange={(e) => setFormPhone(e.target.value.replace(/\D/g, ''))}
-                    placeholder="9876543210"
-                    className="w-full bg-transparent px-3 py-2.5 text-xs font-mono font-semibold text-text-primary outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* Password - Clean Input Group (Fixes Alignment Issue) */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-text-secondary flex items-center justify-between">
-                  <span>Password {editingUser ? '(Leave empty to keep existing)' : '*'}</span>
-                  <span className="text-[0.68rem] text-text-muted">Min. 4 characters</span>
-                </label>
-                <div className="flex items-center rounded-xl overflow-hidden border border-glass-border focus-within:border-blue-500 bg-black/20 dark:bg-black/25 transition-colors">
-                  <span className="pl-3.5 pr-2 text-text-muted select-none shrink-0 flex items-center">
-                    <Lock size={15} />
-                  </span>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required={!editingUser}
-                    value={formPassword}
-                    onChange={(e) => setFormPassword(e.target.value)}
-                    placeholder={editingUser ? '•••••••• (unchanged)' : 'Enter strong password'}
-                    className="w-full bg-transparent py-2.5 pr-2 text-xs font-mono text-text-primary outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="px-3.5 py-2.5 text-text-muted hover:text-text-primary cursor-pointer shrink-0 transition-colors"
-                    tabIndex={-1}
-                  >
-                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                </div>
-              </div>
-
-              {/* Role Selection */}
-              <div className="flex flex-col gap-1.5">
-                <label className="text-xs font-semibold text-text-secondary">Role *</label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {[
-                    { id: 'admin', label: 'Admin', desc: 'All menus & full control' },
-                    { id: 'manager', label: 'Manager', desc: 'Challan & operations' },
-                    { id: 'staff', label: 'Staff', desc: 'Custom allowed menus' }
-                  ].map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => handleRoleChange(r.id as 'admin' | 'manager' | 'staff')}
-                      className={`p-2.5 rounded-xl border text-left flex flex-col gap-0.5 transition-all cursor-pointer ${
-                        formRole === r.id
-                          ? 'border-blue-500 bg-blue-500/10 text-text-primary shadow-xs'
-                          : 'border-glass-border hover:bg-white/5 text-text-muted'
-                      }`}
-                    >
-                      <span className="text-xs font-bold capitalize text-text-primary">{r.label}</span>
-                      <span className="text-[0.65rem] text-text-muted leading-tight">{r.desc}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* MENU PERMISSION SELECTOR (User Requirement: "manu select karne ka option do jisse manu usko de dake baki ka nhi") */}
-              <div className="flex flex-col gap-2.5 p-3.5 rounded-2xl bg-blue-500/[0.04] border border-blue-500/20">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <label className="text-xs font-bold text-text-primary flex items-center gap-1.5">
-                      <ShieldCheck size={14} className="text-blue-500" />
-                      <span>Select Allowed Menus (Permissions)</span>
-                    </label>
-                    <p className="text-[0.68rem] text-text-muted">
-                      User will ONLY see the checked menus in the sidebar. Unchecked menus are hidden.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setFormAllowedMenus(MENU_DEFINITIONS.map(m => m.id))}
-                      className="text-[0.68rem] text-blue-500 hover:underline font-semibold cursor-pointer"
-                    >
-                      All
-                    </button>
-                    <span className="text-text-muted text-xs">•</span>
-                    <button
-                      type="button"
-                      onClick={() => setFormAllowedMenus(['billing'])}
-                      className="text-[0.68rem] text-text-muted hover:text-text-primary font-semibold cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1">
-                  {MENU_DEFINITIONS.map((menu) => {
-                    const isChecked = formAllowedMenus.includes(menu.id);
-                    return (
-                      <label
-                        key={menu.id}
-                        className={`p-2.5 rounded-xl border flex items-start gap-2.5 cursor-pointer transition-all ${
-                          isChecked 
-                            ? 'bg-blue-500/10 border-blue-500/35 text-text-primary shadow-2xs' 
-                            : 'bg-black/10 dark:bg-black/20 border-glass-border hover:bg-white/5 text-text-muted'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => toggleMenuPermission(menu.id)}
-                          className="mt-0.5 w-4 h-4 rounded text-blue-600 cursor-pointer shrink-0 accent-blue-600"
-                        />
-                        <div className="flex flex-col min-w-0">
-                          <span className={`text-xs font-semibold ${isChecked ? 'text-text-primary' : 'text-text-secondary'}`}>
-                            {menu.label}
-                          </span>
-                          <span className="text-[0.65rem] text-text-muted leading-tight">
-                            {menu.desc}
-                          </span>
+                      <div className="flex flex-col min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h3 className="font-bold text-sm sm:text-base text-text-primary group-hover:text-purple-400 transition-colors truncate">
+                            {u.name}
+                          </h3>
+                          {isCurrent && (
+                            <span className="px-1.5 py-0.2 rounded-md bg-blue-500/20 text-blue-400 text-[0.6rem] font-bold">
+                              You
+                            </span>
+                          )}
                         </div>
-                      </label>
+
+                        <div className="flex items-center gap-2 mt-0.5">
+                          {getRoleBadge(u.role)}
+                          {u.isActive !== false ? (
+                            <span className="text-emerald-500 font-semibold text-[0.68rem] flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              Active
+                            </span>
+                          ) : (
+                            <span className="text-rose-500 font-semibold text-[0.68rem] flex items-center gap-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                              Disabled
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Action buttons (Edit / Delete) */}
+                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(u)}
+                        className="p-1.5 rounded-lg text-text-muted hover:text-purple-400 hover:bg-purple-500/10 cursor-pointer transition-colors"
+                        title="Edit User"
+                      >
+                        <Edit3 size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingId === u.id || isCurrent}
+                        onClick={() => handleDeleteUser(u.id, u.name)}
+                        className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors disabled:opacity-20"
+                        title={isCurrent ? "You cannot delete your own account" : "Delete User"}
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Phone & Branch snippet */}
+                  <div className="my-3 pt-3 border-t border-glass-border/40 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-1.5 text-text-secondary font-mono">
+                      <Phone size={13} className="text-text-muted shrink-0" />
+                      <span>+91 {u.phone}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1 text-[0.7rem] text-text-muted">
+                      <Building2 size={12} className="shrink-0" />
+                      <span>{u.branch || 'Delhi'}</span>
+                    </div>
+                  </div>
+
+                  {/* Allowed Menus Chips */}
+                  <div className="mb-3.5 flex flex-wrap gap-1">
+                    {Array.isArray(u.allowedMenus) && u.allowedMenus.length === MENU_DEFINITIONS.length ? (
+                      <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-400 text-[0.62rem] font-semibold border border-purple-500/20">
+                        All Menus (6)
+                      </span>
+                    ) : (
+                      (u.allowedMenus || []).map((mId) => {
+                        const m = MENU_DEFINITIONS.find(def => def.id === mId);
+                        return (
+                          <span
+                            key={mId}
+                            className="px-1.5 py-0.5 rounded-md bg-white/5 text-text-secondary text-[0.62rem] font-medium border border-glass-border/60"
+                          >
+                            {m?.label || mId}
+                          </span>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* 3 Metric Stats Box (Challans, Pieces, Revenue) */}
+                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-2xl bg-white/[0.03] border border-glass-border/60">
+                    {/* Challans */}
+                    <div className="flex flex-col items-center justify-center p-1.5 text-center">
+                      <span className="text-[0.65rem] text-text-muted font-medium uppercase tracking-wider flex items-center gap-1">
+                        <FileText size={11} className="text-purple-400" />
+                        Challans
+                      </span>
+                      <span className="text-sm font-bold text-text-primary mt-0.5 font-mono">
+                        {metrics.challansCount}
+                      </span>
+                    </div>
+
+                    {/* Pieces */}
+                    <div className="flex flex-col items-center justify-center p-1.5 text-center border-x border-glass-border/40">
+                      <span className="text-[0.65rem] text-text-muted font-medium uppercase tracking-wider flex items-center gap-1">
+                        <Package size={11} className="text-blue-500" />
+                        Pieces
+                      </span>
+                      <span className="text-sm font-bold text-blue-500 mt-0.5 font-mono">
+                        {metrics.totalPieces.toLocaleString('en-IN')} <span className="text-[0.62rem] font-normal">PC</span>
+                      </span>
+                    </div>
+
+                    {/* Total Revenue */}
+                    <div className="flex flex-col items-center justify-center p-1.5 text-center">
+                      <span className="text-[0.65rem] text-text-muted font-medium uppercase tracking-wider flex items-center gap-1">
+                        <IndianRupee size={11} className="text-emerald-500" />
+                        Total Sale
+                      </span>
+                      <span className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 font-mono">
+                        ₹{metrics.totalRevenue >= 1000 ? `${(metrics.totalRevenue / 1000).toFixed(1)}k` : metrics.totalRevenue}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Click Callout Footer */}
+                  <div className="mt-3.5 pt-3 border-t border-glass-border/40 flex items-center justify-between text-xs font-semibold text-purple-400 group-hover:text-purple-300">
+                    <span className="flex items-center gap-1.5">
+                      <TrendingUp size={14} />
+                      View Sales & Challans History
+                    </span>
+                    <div className="w-6 h-6 rounded-full bg-purple-500/10 flex items-center justify-center group-hover:bg-purple-600 group-hover:text-white transition-all">
+                      <ChevronRight size={14} />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        /* TABLE VIEW (ALTERNATIVE) */
+        <div className="glass-panel rounded-3xl border border-glass-border overflow-hidden shadow-lg flex flex-col">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse min-w-[760px]">
+              <thead>
+                <tr className="border-b border-glass-border bg-white/[0.02] text-[0.68rem] uppercase tracking-wider font-semibold text-text-muted">
+                  <th className="py-3 px-4">User Name</th>
+                  <th className="py-3 px-4">Mobile / Login ID</th>
+                  <th className="py-3 px-4">Role</th>
+                  <th className="py-3 px-4 text-center">Challans</th>
+                  <th className="py-3 px-4 text-center">Dispatched (PC)</th>
+                  <th className="py-3 px-4 text-right">Total Sale (₹)</th>
+                  <th className="py-3 px-4">Allowed Menus</th>
+                  <th className="py-3 px-4">Branch</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-glass-border/40 text-xs">
+                {filteredUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-12 text-center text-text-muted">
+                      No users found.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredUsers.map((u) => {
+                    const metrics = getUserMetrics.get(u.id) || { challansCount: 0, totalPieces: 0, totalRevenue: 0 };
+                    const isCurrent = currentUser?.id === u.id;
+                    const initials = u.name.slice(0, 2).toUpperCase();
+
+                    return (
+                      <tr
+                        key={u.id}
+                        onClick={() => {
+                          setSelectedUser(u);
+                          setSelectedMonth('all');
+                        }}
+                        className="hover:bg-purple-500/[0.04] transition-colors cursor-pointer group"
+                      >
+                        {/* Name */}
+                        <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="w-8 h-8 rounded-full bg-purple-500/10 text-purple-400 flex items-center justify-center font-bold text-xs uppercase shrink-0">
+                              {initials}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-bold text-text-primary text-xs sm:text-sm group-hover:text-purple-400 transition-colors">
+                                {u.name}
+                              </span>
+                              {isCurrent && (
+                                <span className="px-1.5 py-0.2 rounded-md bg-blue-500/20 text-blue-400 text-[0.6rem] font-bold">
+                                  You
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+
+                        {/* Mobile */}
+                        <td className="py-3.5 px-4 font-mono font-medium">
+                          <a
+                            href={`tel:${u.phone}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center gap-1.5 text-blue-500 hover:underline"
+                          >
+                            <Phone size={12} className="shrink-0 text-text-muted" />
+                            <span>+91 {u.phone}</span>
+                          </a>
+                        </td>
+
+                        {/* Role */}
+                        <td className="py-3.5 px-4">
+                          {getRoleBadge(u.role)}
+                        </td>
+
+                        {/* Challans */}
+                        <td className="py-3.5 px-4 text-center">
+                          <span className="inline-block px-2.5 py-1 rounded-full bg-purple-500/10 text-purple-400 font-bold text-xs font-mono">
+                            {metrics.challansCount}
+                          </span>
+                        </td>
+
+                        {/* Dispatched */}
+                        <td className="py-3.5 px-4 text-center font-bold text-blue-500 font-mono text-xs">
+                          {metrics.totalPieces.toLocaleString('en-IN')} PC
+                        </td>
+
+                        {/* Total Sale */}
+                        <td className="py-3.5 px-4 text-right font-bold text-emerald-600 dark:text-emerald-400 font-mono text-xs sm:text-sm">
+                          ₹{metrics.totalRevenue.toLocaleString('en-IN')}
+                        </td>
+
+                        {/* Allowed Menus */}
+                        <td className="py-3.5 px-4">
+                          {Array.isArray(u.allowedMenus) && u.allowedMenus.length === MENU_DEFINITIONS.length ? (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 text-[0.68rem] font-semibold">
+                              All Menus (6)
+                            </span>
+                          ) : (
+                            <span className="text-text-muted text-[0.72rem]">
+                              {u.allowedMenus?.length || 0} modules
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Branch */}
+                        <td className="py-3.5 px-4 text-text-secondary">
+                          <div className="flex items-center gap-1">
+                            <Building2 size={12} className="text-text-muted shrink-0" />
+                            <span>{u.branch || 'Delhi'}</span>
+                          </div>
+                        </td>
+
+                        {/* Status */}
+                        <td className="py-3.5 px-4">
+                          {u.isActive !== false ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-500 font-semibold text-[0.72rem]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              Active
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-rose-500 font-semibold text-[0.72rem]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                              Disabled
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Actions */}
+                        <td className="py-3.5 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(u)}
+                              className="p-1.5 rounded-lg text-text-muted hover:text-purple-400 hover:bg-purple-500/10 cursor-pointer transition-colors"
+                              title="Edit User"
+                            >
+                              <Edit3 size={15} />
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={deletingId === u.id || isCurrent}
+                              onClick={() => handleDeleteUser(u.id, u.name)}
+                              className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors disabled:opacity-20"
+                              title={isCurrent ? "You cannot delete your own account" : "Delete User"}
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
                     );
-                  })}
-                </div>
-              </div>
-
-              {/* Branch & Status */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Warehouse Branch</label>
-                  <input
-                    type="text"
-                    value={formBranch}
-                    onChange={(e) => setFormBranch(e.target.value)}
-                    placeholder="Delhi"
-                    className="glass-input text-xs py-2 rounded-xl"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-text-secondary">Account Status</label>
-                  <select
-                    value={formIsActive ? 'active' : 'disabled'}
-                    onChange={(e) => setFormIsActive(e.target.value === 'active')}
-                    className="glass-input text-xs py-2 rounded-xl bg-bg-secondary cursor-pointer"
-                  >
-                    <option value="active">Active (Can Log In)</option>
-                    <option value="disabled">Disabled (Blocked)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Modal Actions */}
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-glass-border">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="py-2 px-4 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="btn-primary py-2 px-5 rounded-xl text-xs font-semibold cursor-pointer shadow-md flex items-center gap-2 disabled:opacity-50"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <div className="w-3.5 h-3.5 border-2 border-white/20 border-t-white rounded-full animate-spin" />
-                      <span>Saving...</span>
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 size={15} />
-                      <span>{editingUser ? 'Save Changes' : 'Create User'}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
+                  })
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
+
+      {/* Main Page Modals */}
+      {renderCreateEditModal()}
     </div>
   );
 }
