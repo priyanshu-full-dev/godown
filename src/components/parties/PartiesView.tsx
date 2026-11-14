@@ -275,7 +275,7 @@ export default function PartiesView({ initialParties }: PartiesViewProps) {
             className="btn-primary py-2 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-lg hover:shadow-xl transition-all flex-1 sm:flex-initial"
           >
             <Plus size={16} />
-            <span>+ Add Party</span>
+            <span>Add Party</span>
           </button>
         </div>
       </div>

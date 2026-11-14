@@ -1172,7 +1172,7 @@ export default function ProductsView({
                               title={`Add ${colorInfo.name} (${colorCode}) to Challan`}
                             >
                               <Plus size={11} />
-                              <span>+ Challan</span>
+                              <span>Challan</span>
                             </button>
                           </td>
                         </tr>
@@ -1253,7 +1253,7 @@ export default function ProductsView({
                             title={`Add ${sz} to Challan`}
                           >
                             <Plus size={11} />
-                            <span>+ Challan</span>
+                            <span>Challan</span>
                           </button>
                         </td>
                       </tr>
@@ -1307,7 +1307,7 @@ export default function ProductsView({
                 className="btn-primary py-1.5 px-3 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer shadow-2xs"
               >
                 <Plus size={12} />
-                <span>+ Challan</span>
+                <span>Challan</span>
               </button>
             </div>
           </div>

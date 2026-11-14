@@ -316,7 +316,7 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
           className="btn-primary py-2 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-lg hover:shadow-xl transition-all"
         >
           <Plus size={16} />
-          <span>+ Create User</span>
+          <span>Create User</span>
         </button>
       </div>
 

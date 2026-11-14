@@ -314,7 +314,7 @@ export default function SalesPersonsView({
           className="btn-primary py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-lg hover:shadow-xl transition-all w-full sm:w-auto"
         >
           <Plus size={16} />
-          <span>+ Add Sales Person</span>
+          <span>Add Sales Person</span>
         </button>
       </div>
 

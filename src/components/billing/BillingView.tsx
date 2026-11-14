@@ -557,7 +557,7 @@ export default function BillingView({
           className="btn-primary py-2 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-lg hover:shadow-xl transition-all"
         >
           <Plus size={16} />
-          <span>+ Create New Challan</span>
+          <span>Create New Challan</span>
         </button>
       </div>
 
@@ -1104,7 +1104,7 @@ export default function BillingView({
                                 ) : (
                                   <>
                                     <Plus size={13} />
-                                    <span>+ Add</span>
+                                    <span>Add</span>
                                   </>
                                 )}
                               </button>
@@ -1179,7 +1179,7 @@ export default function BillingView({
                             className="btn-primary py-1.5 px-4 rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer w-full justify-center"
                           >
                             <Plus size={13} />
-                            <span>+ Add Item</span>
+                            <span>Add Item</span>
                           </button>
                         </div>
                       </div>
