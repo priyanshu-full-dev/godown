@@ -801,27 +801,28 @@ export default function BillingView({
             </div>
 
             {/* Step Navigation Tabs */}
-            <div className="grid grid-cols-2 gap-2 p-1.5 bg-bg-tertiary rounded-2xl border border-glass-border">
+            <div className="grid grid-cols-2 gap-1.5 sm:gap-2 p-1 sm:p-1.5 bg-bg-tertiary rounded-xl sm:rounded-2xl border border-glass-border">
               <button
                 type="button"
                 onClick={() => {
                   setFormError('');
                   setModalStep(1);
                 }}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 sm:px-3 rounded-lg sm:rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   modalStep === 1
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'text-text-muted hover:text-text-primary hover:bg-white/5'
                 }`}
               >
-                <div className={`w-5 h-5 rounded-full text-[0.65rem] flex items-center justify-center font-black ${
+                <div className={`w-5 h-5 rounded-full text-[0.65rem] flex items-center justify-center font-black shrink-0 ${
                   modalStep === 1 ? 'bg-white text-blue-600' : 'bg-glass-border text-text-muted'
                 }`}>
                   1
                 </div>
-                <span>1. Select Products</span>
+                <span className="hidden sm:inline">1. Select Products</span>
+                <span className="sm:hidden">1. Products</span>
                 {items.length > 0 && (
-                  <span className={`px-2 py-0.5 rounded-full text-[0.65rem] font-mono font-bold ${
+                  <span className={`hidden md:inline-block px-2 py-0.5 rounded-full text-[0.65rem] font-mono font-bold ${
                     modalStep === 1 ? 'bg-white/20 text-white' : 'bg-emerald-500/20 text-emerald-500'
                   }`}>
                     {items.length} items • {formTotalPieces} PC
@@ -839,18 +840,19 @@ export default function BillingView({
                   setFormError('');
                   setModalStep(2);
                 }}
-                className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 sm:px-3 rounded-lg sm:rounded-xl text-xs font-bold transition-all cursor-pointer ${
                   modalStep === 2
                     ? 'bg-blue-600 text-white shadow-sm'
                     : 'text-text-muted hover:text-text-primary hover:bg-white/5'
                 }`}
               >
-                <div className={`w-5 h-5 rounded-full text-[0.65rem] flex items-center justify-center font-black ${
+                <div className={`w-5 h-5 rounded-full text-[0.65rem] flex items-center justify-center font-black shrink-0 ${
                   modalStep === 2 ? 'bg-white text-blue-600' : 'bg-glass-border text-text-muted'
                 }`}>
                   2
                 </div>
-                <span>2. Challan & Party Details</span>
+                <span className="hidden sm:inline">2. Challan & Party Details</span>
+                <span className="sm:hidden">2. Challan Details</span>
               </button>
             </div>
 
@@ -1205,95 +1207,175 @@ export default function BillingView({
                       </p>
                     </div>
                   ) : (
-                    <div className="border border-glass-border rounded-2xl overflow-hidden shadow-xs">
-                      <table className="w-full text-xs">
-                        <thead>
-                          <tr className="bg-bg-tertiary text-text-muted text-[0.68rem] uppercase font-semibold border-b border-glass-border">
-                            <th className="py-2.5 px-3 text-left w-[8%]">#</th>
-                            <th className="py-2.5 px-3 text-left w-[24%]">Product / Code</th>
-                            <th className="py-2.5 px-3 text-left w-[14%]">Size</th>
-                            <th className="py-2.5 px-3 text-left w-[16%]">Grade</th>
-                            <th className="py-2.5 px-3 text-left w-[12%]">Batch</th>
-                            <th className="py-2.5 px-3 text-right w-[12%]">Rate (₹)</th>
-                            <th className="py-2.5 px-3 text-center w-[18%]">Quantity (PC)</th>
-                            <th className="py-2.5 px-2 text-center w-[6%]"></th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-glass-border/40">
-                          {items.map((it, idx) => (
-                            <tr key={idx} className="hover:bg-bg-tertiary/30">
-                              <td className="py-2 px-3 font-mono text-text-muted font-bold">
-                                {idx + 1}
-                              </td>
-                              <td className="py-2 px-3">
-                                <span className="font-mono font-bold text-text-primary">
-                                  {it.code}
-                                </span>
-                              </td>
-                              <td className="py-2 px-3 font-mono font-medium text-text-secondary">
-                                {it.size}
-                              </td>
-                              <td className="py-2 px-3 text-text-secondary">
-                                {it.grade || '—'}
-                              </td>
-                              <td className="py-2 px-3 font-mono text-text-muted">
-                                {it.batch || '—'}
-                              </td>
-                              <td className="py-2 px-3 text-right font-mono text-text-secondary">
-                                {it.rate ? `₹${it.rate.toLocaleString('en-IN')}` : '—'}
-                              </td>
-                              <td className="py-2 px-3">
-                                <div className="flex items-center justify-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleUpdateItemQuantity(idx, -1)}
-                                    className="w-6 h-6 rounded-lg bg-bg-secondary hover:bg-white/10 text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors"
-                                    title="Decrease quantity"
-                                  >
-                                    <Minus size={12} />
-                                  </button>
-                                  <span className="font-mono font-extrabold text-sm text-emerald-500 w-10 text-center">
-                                    {it.pc} PC
+                    <>
+                      {/* Desktop / Tablet Table */}
+                      <div className="hidden sm:block border border-glass-border rounded-2xl overflow-hidden shadow-xs">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="bg-bg-tertiary text-text-muted text-[0.68rem] uppercase font-semibold border-b border-glass-border">
+                              <th className="py-2.5 px-3 text-left w-[8%]">#</th>
+                              <th className="py-2.5 px-3 text-left w-[24%]">Product / Code</th>
+                              <th className="py-2.5 px-3 text-left w-[14%]">Size</th>
+                              <th className="py-2.5 px-3 text-left w-[16%]">Grade</th>
+                              <th className="py-2.5 px-3 text-left w-[12%]">Batch</th>
+                              <th className="py-2.5 px-3 text-right w-[12%]">Rate (₹)</th>
+                              <th className="py-2.5 px-3 text-center w-[18%]">Quantity (PC)</th>
+                              <th className="py-2.5 px-2 text-center w-[6%]"></th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-glass-border/40">
+                            {items.map((it, idx) => (
+                              <tr key={idx} className="hover:bg-bg-tertiary/30">
+                                <td className="py-2 px-3 font-mono text-text-muted font-bold">
+                                  {idx + 1}
+                                </td>
+                                <td className="py-2 px-3">
+                                  <span className="font-mono font-bold text-text-primary">
+                                    {it.code}
                                   </span>
+                                </td>
+                                <td className="py-2 px-3 font-mono font-medium text-text-secondary">
+                                  {it.size}
+                                </td>
+                                <td className="py-2 px-3 text-text-secondary">
+                                  {it.grade || '—'}
+                                </td>
+                                <td className="py-2 px-3 font-mono text-text-muted">
+                                  {it.batch || '—'}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono text-text-secondary">
+                                  {it.rate ? `₹${it.rate.toLocaleString('en-IN')}` : '—'}
+                                </td>
+                                <td className="py-2 px-3">
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateItemQuantity(idx, -1)}
+                                      className="w-6 h-6 rounded-lg bg-bg-secondary hover:bg-white/10 text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors"
+                                      title="Decrease quantity"
+                                    >
+                                      <Minus size={12} />
+                                    </button>
+                                    <span className="font-mono font-extrabold text-sm text-emerald-500 w-10 text-center">
+                                      {it.pc} PC
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUpdateItemQuantity(idx, 1)}
+                                      className="w-6 h-6 rounded-lg bg-bg-secondary hover:bg-white/10 text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors"
+                                      title="Increase quantity"
+                                    >
+                                      <Plus size={12} />
+                                    </button>
+                                  </div>
+                                </td>
+                                <td className="py-2 px-2 text-center">
                                   <button
                                     type="button"
-                                    onClick={() => handleUpdateItemQuantity(idx, 1)}
-                                    className="w-6 h-6 rounded-lg bg-bg-secondary hover:bg-white/10 text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer transition-colors"
-                                    title="Increase quantity"
+                                    onClick={() => handleRemoveItemRow(idx)}
+                                    className="text-text-muted hover:text-rose-500 p-1.5 rounded-lg hover:bg-rose-500/10 cursor-pointer transition-colors"
+                                    title="Remove item"
                                   >
-                                    <Plus size={12} />
+                                    <Trash2 size={14} />
                                   </button>
-                                </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr className="bg-bg-tertiary/90 font-bold border-t border-glass-border">
+                              <td colSpan={5} className="py-3 px-3 text-text-primary">
+                                Total Products: {items.length}
                               </td>
-                              <td className="py-2 px-2 text-center">
+                              <td className="py-3 px-3 text-right font-mono text-text-primary">
+                                {formTotalAmount > 0 ? `₹${formTotalAmount.toLocaleString('en-IN')}` : '—'}
+                              </td>
+                              <td className="py-3 px-3 text-center font-mono font-extrabold text-sm text-emerald-500">
+                                {formTotalPieces} PC
+                              </td>
+                              <td></td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+
+                      {/* Mobile Added Items Cards */}
+                      <div className="sm:hidden flex flex-col gap-2">
+                        {items.map((it, idx) => (
+                          <div
+                            key={idx}
+                            className="p-3 rounded-xl bg-bg-tertiary border border-glass-border flex flex-col gap-2"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex flex-col min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono font-bold text-xs text-text-primary">{it.code}</span>
+                                  <span className="text-[0.65rem] px-1.5 py-0.5 rounded bg-bg-secondary text-text-muted font-mono">{it.size}</span>
+                                  {it.grade && (
+                                    <span className="text-[0.65rem] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-500 font-semibold">{it.grade}</span>
+                                  )}
+                                </div>
+                                {it.batch && (
+                                  <span className="text-[0.65rem] text-text-muted mt-0.5">Batch: {it.batch}</span>
+                                )}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveItemRow(idx)}
+                                className="text-text-muted hover:text-rose-500 p-1.5 rounded-lg hover:bg-rose-500/10 cursor-pointer"
+                                title="Remove item"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-2 border-t border-glass-border/40 text-xs">
+                              <div className="flex items-center gap-1.5">
+                                {it.rate ? (
+                                  <span className="font-mono text-text-secondary text-[0.72rem]">
+                                    ₹{it.rate.toLocaleString('en-IN')}/pc
+                                  </span>
+                                ) : (
+                                  <span className="text-text-muted italic text-[0.68rem]">No rate</span>
+                                )}
+                                {it.rate && it.pc > 0 && (
+                                  <span className="font-mono font-bold text-emerald-500 text-[0.72rem]">
+                                    = ₹{(it.rate * it.pc).toLocaleString('en-IN')}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1 bg-bg-secondary rounded-lg p-0.5 border border-glass-border">
                                 <button
                                   type="button"
-                                  onClick={() => handleRemoveItemRow(idx)}
-                                  className="text-text-muted hover:text-rose-500 p-1.5 rounded-lg hover:bg-rose-500/10 cursor-pointer transition-colors"
-                                  title="Remove item"
+                                  onClick={() => handleUpdateItemQuantity(idx, -1)}
+                                  className="w-6 h-6 rounded text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer"
                                 >
-                                  <Trash2 size={14} />
+                                  <Minus size={11} />
                                 </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                        <tfoot>
-                          <tr className="bg-bg-tertiary/90 font-bold border-t border-glass-border">
-                            <td colSpan={5} className="py-3 px-3 text-text-primary">
-                              Total Products: {items.length}
-                            </td>
-                            <td className="py-3 px-3 text-right font-mono text-text-primary">
-                              {formTotalAmount > 0 ? `₹${formTotalAmount.toLocaleString('en-IN')}` : '—'}
-                            </td>
-                            <td className="py-3 px-3 text-center font-mono font-extrabold text-sm text-emerald-500">
-                              {formTotalPieces} PC
-                            </td>
-                            <td></td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
+                                <span className="font-mono font-bold text-xs text-emerald-500 w-8 text-center">
+                                  {it.pc} PC
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleUpdateItemQuantity(idx, 1)}
+                                  className="w-6 h-6 rounded text-text-muted hover:text-text-primary flex items-center justify-center cursor-pointer"
+                                >
+                                  <Plus size={11} />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+
+                        {/* Mobile Summary */}
+                        <div className="p-3 rounded-xl bg-bg-secondary border border-glass-border flex items-center justify-between font-bold text-xs">
+                          <span className="text-text-primary">Total: {items.length} Items</span>
+                          <span className="font-mono text-emerald-500">{formTotalPieces} Total PC</span>
+                        </div>
+                      </div>
+                    </>
                   )}
                 </div>
 

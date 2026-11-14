@@ -2942,19 +2942,19 @@ export default function ProductsView({
 
       {/* STICKY BOTTOM BAR FOR CHALLAN DISPATCH */}
       {stagedChallanItems.length > 0 && (
-        <div className="fixed bottom-3 sm:bottom-4 left-3 right-3 lg:left-[276px] lg:right-6 z-40 animate-in slide-in-from-bottom duration-300">
-          <div className="bg-slate-900/95 dark:bg-slate-900/95 text-white border border-blue-500/40 rounded-2xl p-3 sm:p-4 shadow-2xl backdrop-blur-md flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="fixed bottom-2 sm:bottom-4 left-2 right-2 sm:left-4 sm:right-4 lg:left-[276px] lg:right-6 z-40 animate-in slide-in-from-bottom duration-300">
+          <div className="bg-slate-900/95 dark:bg-slate-900/95 text-white border border-blue-500/40 rounded-xl sm:rounded-2xl p-2.5 sm:p-4 shadow-2xl backdrop-blur-md flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 sm:gap-3">
             {/* Left: Summary and Item Chips */}
-            <div className="flex items-center gap-3 overflow-hidden">
-              <div className="w-10 h-10 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 flex items-center justify-center shrink-0">
-                <FileText size={20} />
+            <div className="flex items-center gap-2.5 sm:gap-3 overflow-hidden">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 flex items-center justify-center shrink-0">
+                <FileText size={18} />
               </div>
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-xs sm:text-sm text-white">
-                    {stagedChallanItems.length} {stagedChallanItems.length === 1 ? 'Product' : 'Products'} Added to Challan
+                  <span className="font-bold text-xs sm:text-sm text-white truncate">
+                    {stagedChallanItems.length} {stagedChallanItems.length === 1 ? 'Product' : 'Products'} for Challan
                   </span>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono font-bold text-xs border border-emerald-500/30">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-mono font-bold text-[0.68rem] sm:text-xs border border-emerald-500/30 shrink-0">
                     {stagedChallanItems.reduce((sum, it) => sum + it.pc, 0)} PC
                   </span>
                 </div>
@@ -3005,7 +3005,7 @@ export default function ProductsView({
             </div>
 
             {/* Right: Actions */}
-            <div className="flex items-center justify-end gap-2.5 shrink-0">
+            <div className="flex items-center justify-between sm:justify-end gap-2 w-full md:w-auto pt-2 md:pt-0 border-t md:border-t-0 border-white/10 shrink-0">
               <button
                 type="button"
                 onClick={handleClearStagedItems}
@@ -3016,10 +3016,10 @@ export default function ProductsView({
               <button
                 type="button"
                 onClick={handleProceedToChallan}
-                className="btn-primary py-2.5 px-5 rounded-xl text-xs font-bold flex items-center gap-2 cursor-pointer shadow-lg bg-blue-600 hover:bg-blue-500 text-white"
+                className="btn-primary py-2 sm:py-2.5 px-4 sm:px-5 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-lg bg-blue-600 hover:bg-blue-500 text-white flex-1 md:flex-initial"
               >
                 <span>Create Challan</span>
-                <ArrowRight size={15} />
+                <ArrowRight size={14} />
               </button>
             </div>
           </div>

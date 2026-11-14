@@ -311,7 +311,7 @@ export default function SalesPersonsView({
         <button
           type="button"
           onClick={handleOpenCreateModal}
-          className="btn-primary py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer shadow-lg hover:shadow-xl transition-all"
+          className="btn-primary py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-lg hover:shadow-xl transition-all w-full sm:w-auto"
         >
           <Plus size={16} />
           <span>+ Add Sales Person</span>
@@ -319,54 +319,54 @@ export default function SalesPersonsView({
       </div>
 
       {/* Top 4 KPI Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         {/* Representatives */}
-        <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
-            <Briefcase size={20} />
+        <div className="glass-panel p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-glass-border flex items-center gap-2.5 sm:gap-3">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+            <Briefcase size={18} />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="text-[0.68rem] text-text-muted font-medium truncate">Total Representatives</span>
-            <span className="text-lg sm:text-xl font-bold text-text-primary leading-tight">
+            <span className="text-[0.65rem] sm:text-[0.68rem] text-text-muted font-medium truncate">Total Representatives</span>
+            <span className="text-base sm:text-xl font-bold text-text-primary leading-tight">
               {totalCount}
             </span>
           </div>
         </div>
 
         {/* Active Reps */}
-        <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
-            <CheckCircle2 size={20} />
+        <div className="glass-panel p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-glass-border flex items-center gap-2.5 sm:gap-3">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+            <CheckCircle2 size={18} />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="text-[0.68rem] text-text-muted font-medium truncate">Active on Challans</span>
-            <span className="text-lg sm:text-xl font-bold text-emerald-600 dark:text-emerald-400 leading-tight">
+            <span className="text-[0.65rem] sm:text-[0.68rem] text-text-muted font-medium truncate">Active on Challans</span>
+            <span className="text-base sm:text-xl font-bold text-emerald-600 dark:text-emerald-400 leading-tight">
               {activeCount}
             </span>
           </div>
         </div>
 
         {/* Total Pieces Dispatched */}
-        <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
-            <Package size={20} />
+        <div className="glass-panel p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-glass-border flex items-center gap-2.5 sm:gap-3">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+            <Package size={18} />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="text-[0.68rem] text-text-muted font-medium truncate">Total Dispatched</span>
-            <span className="text-lg sm:text-xl font-bold text-blue-500 leading-tight">
-              {totalDispatchedPiecesAll.toLocaleString('en-IN')} <span className="text-xs font-normal">PC</span>
+            <span className="text-[0.65rem] sm:text-[0.68rem] text-text-muted font-medium truncate">Total Dispatched</span>
+            <span className="text-base sm:text-xl font-bold text-blue-500 leading-tight">
+              {totalDispatchedPiecesAll.toLocaleString('en-IN')} <span className="text-[0.65rem] sm:text-xs font-normal">PC</span>
             </span>
           </div>
         </div>
 
         {/* Total Revenue */}
-        <div className="glass-panel p-3.5 sm:p-4 rounded-2xl border border-glass-border flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center shrink-0">
-            <IndianRupee size={20} />
+        <div className="glass-panel p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-glass-border flex items-center gap-2.5 sm:gap-3">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center shrink-0">
+            <IndianRupee size={18} />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="text-[0.68rem] text-text-muted font-medium truncate">Total Sales Revenue</span>
-            <span className="text-lg sm:text-xl font-bold text-indigo-500 leading-tight">
+            <span className="text-[0.65rem] sm:text-[0.68rem] text-text-muted font-medium truncate">Total Sales Revenue</span>
+            <span className="text-base sm:text-xl font-bold text-indigo-500 leading-tight">
               ₹{totalRevenueAll.toLocaleString('en-IN')}
             </span>
           </div>
@@ -735,24 +735,24 @@ export default function SalesPersonsView({
         >
           <div 
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-4xl bg-bg-secondary border border-glass-border rounded-3xl p-5 sm:p-7 shadow-2xl flex flex-col gap-5 max-h-[92vh] overflow-y-auto"
+            className="w-full max-w-4xl bg-bg-secondary border border-glass-border rounded-2xl sm:rounded-3xl p-4 sm:p-7 shadow-2xl flex flex-col gap-4 sm:gap-5 max-h-[92vh] overflow-y-auto"
           >
             {/* Modal Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-glass-border gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 sm:pb-4 border-b border-glass-border gap-3 sm:gap-4">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center font-bold text-lg shrink-0">
+                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center font-bold text-base sm:text-lg shrink-0">
                   {selectedSalesPerson.name.slice(0, 2).toUpperCase()}
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="font-bold text-lg sm:text-xl text-text-primary">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="font-bold text-base sm:text-xl text-text-primary">
                       {selectedSalesPerson.name}
                     </h2>
-                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 text-[0.68rem] font-bold">
+                    <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 text-[0.65rem] sm:text-[0.68rem] font-bold">
                       Sales Rep (S.P.)
                     </span>
                   </div>
-                  <div className="flex items-center gap-2 text-xs text-text-muted mt-0.5">
+                  <div className="flex items-center gap-2 text-xs text-text-muted mt-0.5 flex-wrap">
                     <span>Branch: {selectedSalesPerson.branch || 'Delhi'}</span>
                     {selectedSalesPerson.phone && (
                       <>
@@ -764,7 +764,7 @@ export default function SalesPersonsView({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 self-end sm:self-center">
+              <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-glass-border/40">
                 <button
                   type="button"
                   onClick={() => {
@@ -781,41 +781,41 @@ export default function SalesPersonsView({
                     setSelectedSalesPerson(null);
                     setSalesSearchTerm('');
                   }}
-                  className="p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+                  className="p-1.5 sm:p-2 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
                 >
-                  <X size={20} />
+                  <X size={18} />
                 </button>
               </div>
             </div>
 
             {/* Rep KPI Highlights */}
-            <div className="grid grid-cols-3 gap-3">
-              <div className="glass-panel p-3 sm:p-4 rounded-2xl border border-glass-border flex flex-col">
-                <span className="text-[0.68rem] text-text-muted font-medium flex items-center gap-1">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+              <div className="glass-panel p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-glass-border flex flex-col">
+                <span className="text-[0.65rem] sm:text-[0.68rem] text-text-muted font-medium flex items-center gap-1">
                   <FileText size={12} className="text-amber-500" />
                   Total Challans Issued
                 </span>
-                <span className="text-xl sm:text-2xl font-bold text-text-primary mt-1">
+                <span className="text-lg sm:text-2xl font-bold text-text-primary mt-1">
                   {selectedPersonStats.challansCount}
                 </span>
               </div>
 
-              <div className="glass-panel p-3 sm:p-4 rounded-2xl border border-glass-border flex flex-col">
-                <span className="text-[0.68rem] text-text-muted font-medium flex items-center gap-1">
+              <div className="glass-panel p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-glass-border flex flex-col">
+                <span className="text-[0.65rem] sm:text-[0.68rem] text-text-muted font-medium flex items-center gap-1">
                   <Package size={12} className="text-blue-500" />
                   Total Dispatched
                 </span>
-                <span className="text-xl sm:text-2xl font-bold text-blue-500 mt-1">
+                <span className="text-lg sm:text-2xl font-bold text-blue-500 mt-1">
                   {selectedPersonStats.totalPieces.toLocaleString('en-IN')} <span className="text-xs font-normal">PC</span>
                 </span>
               </div>
 
-              <div className="glass-panel p-3 sm:p-4 rounded-2xl border border-glass-border flex flex-col">
-                <span className="text-[0.68rem] text-text-muted font-medium flex items-center gap-1">
+              <div className="glass-panel p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-glass-border flex flex-col">
+                <span className="text-[0.65rem] sm:text-[0.68rem] text-text-muted font-medium flex items-center gap-1">
                   <IndianRupee size={12} className="text-emerald-500" />
                   Total Sales Value
                 </span>
-                <span className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
+                <span className="text-lg sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1">
                   ₹{selectedPersonStats.totalRevenue.toLocaleString('en-IN')}
                 </span>
               </div>

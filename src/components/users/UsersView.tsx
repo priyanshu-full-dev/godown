@@ -686,7 +686,7 @@ export default function UsersView({ initialUsers }: UsersViewProps) {
               {/* Role Selection */}
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-semibold text-text-secondary">Role *</label>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {[
                     { id: 'admin', label: 'Admin', desc: 'All menus & full control' },
                     { id: 'manager', label: 'Manager', desc: 'Challan & operations' },
