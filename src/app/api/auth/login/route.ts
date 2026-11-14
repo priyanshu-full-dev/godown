@@ -31,54 +31,54 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Check if any user exists in the database
-    const totalUsers = await UserModel.countDocuments({});
+    // Fast direct index lookup for the user
+    const user = await UserModel.findOne({ phone: cleanPhone }).lean<IUser>();
 
-    // If completely first run (no users exist in DB), auto-create the initial Admin account!
-    if (totalUsers === 0) {
-      const hashedPassword = await hashPassword(password);
-      const newAdmin = await UserModel.create({
-        phone: cleanPhone,
-        name: 'Warehouse Admin',
-        password: hashedPassword,
-        role: 'admin',
-        branch: 'Delhi',
-        isActive: true
-      });
+    // If user does not exist, check if this is the very first time setup
+    if (!user) {
+      const totalUsers = await UserModel.estimatedDocumentCount();
 
-      const defaultAdminMenus = ['billing', 'parties', 'products', 'attendance', 'users'];
-      const token = await signToken({
-        userId: newAdmin._id.toString(),
-        phone: newAdmin.phone,
-        name: newAdmin.name,
-        role: newAdmin.role,
-        branch: newAdmin.branch,
-        allowedMenus: defaultAdminMenus
-      });
+      // If completely first run (no users exist in DB), auto-create the initial Admin account!
+      if (totalUsers === 0) {
+        const hashedPassword = await hashPassword(password);
+        const newAdmin = await UserModel.create({
+          phone: cleanPhone,
+          name: 'Warehouse Admin',
+          password: hashedPassword,
+          role: 'admin',
+          branch: 'Delhi',
+          isActive: true
+        });
 
-      const response = NextResponse.json({
-        success: true,
-        isFirstTimeSetup: true,
-        message: 'Admin account created & logged in successfully!',
-        token,
-        user: {
-          id: newAdmin._id.toString(),
-          name: newAdmin.name,
+        const defaultAdminMenus = ['billing', 'parties', 'products', 'attendance', 'users'];
+        const token = await signToken({
+          userId: newAdmin._id.toString(),
           phone: newAdmin.phone,
+          name: newAdmin.name,
           role: newAdmin.role,
           branch: newAdmin.branch,
           allowedMenus: defaultAdminMenus
-        }
-      });
+        });
 
-      setAuthCookie(response, token);
-      return response;
-    }
+        const response = NextResponse.json({
+          success: true,
+          isFirstTimeSetup: true,
+          message: 'Admin account created & logged in successfully!',
+          token,
+          user: {
+            id: newAdmin._id.toString(),
+            name: newAdmin.name,
+            phone: newAdmin.phone,
+            role: newAdmin.role,
+            branch: newAdmin.branch,
+            allowedMenus: defaultAdminMenus
+          }
+        });
 
-    // Normal login flow
-    const user = await UserModel.findOne({ phone: cleanPhone }).lean<IUser>();
+        setAuthCookie(response, token, req);
+        return response;
+      }
 
-    if (!user) {
       return NextResponse.json(
         { success: false, error: 'Mobile number not found. Please verify your credentials.' },
         { status: 401 }
@@ -127,7 +127,7 @@ export async function POST(req: NextRequest) {
       }
     });
 
-    setAuthCookie(response, token);
+    setAuthCookie(response, token, req);
     return response;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Login failed';

@@ -48,12 +48,27 @@ export async function verifyPassword(password: string, hashed: string): Promise<
 }
 
 // Set auth cookie in HTTP response
-export function setAuthCookie(res: NextResponse, token: string): void {
+export function setAuthCookie(res: NextResponse, token: string, req?: Request): void {
+  let isSecure = false;
+  if (req) {
+    const proto = req.headers.get('x-forwarded-proto');
+    const host = req.headers.get('host') || '';
+    if (proto === 'https') {
+      isSecure = true;
+    } else if (req.url && req.url.startsWith('https://')) {
+      isSecure = true;
+    } else if (process.env.NODE_ENV === 'production' && !host.includes('localhost') && !host.includes('127.0.0.1')) {
+      isSecure = process.env.COOKIE_SECURE === 'true';
+    }
+  } else if (process.env.NODE_ENV === 'production' && process.env.COOKIE_SECURE === 'true') {
+    isSecure = true;
+  }
+
   res.cookies.set({
     name: AUTH_COOKIE_NAME,
     value: token,
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isSecure,
     sameSite: 'lax',
     path: '/',
     maxAge: 30 * 24 * 60 * 60, // 30 days
@@ -61,12 +76,20 @@ export function setAuthCookie(res: NextResponse, token: string): void {
 }
 
 // Clear auth cookie in HTTP response
-export function clearAuthCookie(res: NextResponse): void {
+export function clearAuthCookie(res: NextResponse, req?: Request): void {
+  let isSecure = false;
+  if (req) {
+    const proto = req.headers.get('x-forwarded-proto');
+    if (proto === 'https' || (req.url && req.url.startsWith('https://'))) {
+      isSecure = true;
+    }
+  }
+
   res.cookies.set({
     name: AUTH_COOKIE_NAME,
     value: '',
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: isSecure,
     sameSite: 'lax',
     path: '/',
     maxAge: 0,

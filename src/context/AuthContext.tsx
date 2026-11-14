@@ -1,7 +1,6 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
 
 export interface AuthUser {
   id: string;
@@ -37,7 +36,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return null;
   });
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const router = useRouter();
 
   const refreshUser = useCallback(async () => {
     try {
@@ -98,8 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setUser(null);
       localStorage.removeItem('godown_user');
-      router.push('/login');
-      router.refresh();
+      window.location.href = '/login';
     }
   };
 

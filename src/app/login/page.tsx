@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { 
   Package, 
   Phone, 
@@ -33,7 +33,6 @@ function LoginContent() {
   });
 
   const { login, user } = useAuth();
-  const router = useRouter();
   const searchParams = useSearchParams();
   const redirectTarget = searchParams?.get('from') || '/products';
 
@@ -47,10 +46,10 @@ function LoginContent() {
   }, [theme]);
 
   useEffect(() => {
-    if (user) {
-      router.replace(redirectTarget);
+    if (user && !isSubmitting) {
+      window.location.href = redirectTarget;
     }
-  }, [user, router, redirectTarget]);
+  }, [user, redirectTarget, isSubmitting]);
 
   const toggleTheme = () => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
@@ -98,13 +97,13 @@ function LoginContent() {
       setSuccessMsg(
         res.isFirstTimeSetup 
           ? 'First-time setup complete! Welcome to Godown.' 
-          : 'Login successful! Redirecting...'
+          : 'Login successful! Entering Godown...'
       );
 
+      // Instant reliable navigation ensuring the cookie is attached to the destination request
       setTimeout(() => {
-        router.push(redirectTarget);
-        router.refresh();
-      }, 500);
+        window.location.href = redirectTarget;
+      }, 200);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Authentication failed';
       setError(message);
