@@ -1,15 +1,37 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { ShieldAlert } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 import UsersView, { UserItem } from './UsersView';
 import { ChallanRecord } from '../billing/BillingView';
 
-export default function UsersPageContainer() {
+interface UsersPageContainerProps {
+  initialUserId?: string;
+}
+
+export default function UsersPageContainer({ initialUserId }: UsersPageContainerProps = {}) {
+  const router = useRouter();
+  const { user, isLoading: isAuthLoading } = useAuth();
   const [users, setUsers] = useState<UserItem[]>([]);
   const [challans, setChallans] = useState<ChallanRecord[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
+  const canAccessUsers = Boolean(
+    user && (user.role === 'admin' || user.role === 'super_admin' || user.allowedMenus?.includes('users'))
+  );
+
+  // If user lacks permission, redirect immediately to their first allowed module or overview
   useEffect(() => {
+    if (!isAuthLoading && user && !canAccessUsers) {
+      const fallback = (Array.isArray(user.allowedMenus) && user.allowedMenus[0]) || 'overview';
+      router.replace(`/${fallback}`);
+    }
+  }, [isAuthLoading, user, canAccessUsers, router]);
+
+  useEffect(() => {
+    if (!canAccessUsers) return;
     let isCancelled = false;
 
     async function loadData() {
@@ -46,7 +68,21 @@ export default function UsersPageContainer() {
     return () => {
       isCancelled = true;
     };
-  }, []);
+  }, [canAccessUsers]);
+
+  if (!isAuthLoading && user && !canAccessUsers) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[350px] gap-3 text-center p-6">
+        <div className="w-12 h-12 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center font-bold">
+          <ShieldAlert size={24} />
+        </div>
+        <h2 className="text-base font-bold text-text-primary">Access Restricted</h2>
+        <p className="text-xs text-text-muted max-w-sm">
+          You do not have permission to view or manage warehouse user credentials. Redirecting to your assigned modules...
+        </p>
+      </div>
+    );
+  }
 
   if (isLoading && users.length === 0) {
     return (
@@ -57,5 +93,11 @@ export default function UsersPageContainer() {
     );
   }
 
-  return <UsersView initialUsers={users} initialChallans={challans} />;
+  return (
+    <UsersView 
+      initialUsers={users} 
+      initialChallans={challans} 
+      initialUserId={initialUserId}
+    />
+  );
 }

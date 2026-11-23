@@ -41,7 +41,7 @@ const ProductSchema = new Schema<IProduct>(
     minStock: { type: Number, default: 10 },
     unitPrice: { type: Number, required: true, default: 0 },
     description: { type: String, default: '' },
-    branch: { type: String, default: 'Delhi' }
+    branch: { type: String, default: 'Ranchi' }
   },
   { 
     timestamps: true 

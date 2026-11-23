@@ -2,9 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { UserModel, IUser, UserRole, ALL_MENU_IDS } from '@/models/User';
 import { normalizePhone, hashPassword } from '@/lib/auth';
+import { getAuthUser } from '@/lib/api-auth';
 
 export async function GET(req: NextRequest) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+    const canAccess = authUser.role === 'admin' || authUser.role === 'super_admin' || authUser.allowedMenus?.includes('users');
+    if (!canAccess) {
+      return NextResponse.json({ success: false, error: 'Forbidden: You do not have permission to view users.' }, { status: 403 });
+    }
+
     await connectToDatabase();
 
     const { searchParams } = new URL(req.url);
@@ -12,7 +22,7 @@ export async function GET(req: NextRequest) {
     const role = searchParams.get('role') || '';
 
     const filter: Record<string, unknown> = {};
-    if (role && ['admin', 'manager', 'staff'].includes(role)) {
+    if (role && ['super_admin', 'admin', 'manager', 'staff'].includes(role)) {
       filter.role = role;
     }
     if (query) {
@@ -33,11 +43,15 @@ export async function GET(req: NextRequest) {
       name: u.name,
       phone: u.phone,
       role: u.role,
-      branch: u.branch || 'Delhi',
+      branch: u.branch || 'Ranchi',
       isActive: u.isActive !== false,
       allowedMenus: Array.isArray(u.allowedMenus) && u.allowedMenus.length > 0 
-        ? u.allowedMenus 
-        : (u.role === 'admin' ? [...ALL_MENU_IDS] : ['billing', 'parties', 'products']),
+        ? (u.role === 'staff' ? u.allowedMenus.filter((m: string) => m !== 'overview') : u.allowedMenus)
+        : ((u.role === 'super_admin' || u.role === 'admin') 
+            ? [...ALL_MENU_IDS] 
+            : (u.role === 'manager'
+                ? ['overview', 'billing', 'stock-intake', 'daily-expense', 'parties', 'sales-persons', 'products', 'attendance']
+                : ['billing', 'parties', 'products'])),
       createdAt: u.createdAt,
       updatedAt: u.updatedAt
     }));
@@ -54,6 +68,11 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const authUser = await getAuthUser(req);
+    if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'super_admin' && !authUser.allowedMenus?.includes('users'))) {
+      return NextResponse.json({ success: false, error: 'Forbidden: Only administrators can create users.' }, { status: 403 });
+    }
+
     await connectToDatabase();
     const body = await req.json();
 
@@ -62,7 +81,7 @@ export async function POST(req: NextRequest) {
       phone, 
       password, 
       role = 'staff', 
-      branch = 'Delhi', 
+      branch = 'Ranchi', 
       isActive = true,
       allowedMenus 
     } = body;
@@ -96,7 +115,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const validRoles: UserRole[] = ['admin', 'manager', 'staff'];
+    const validRoles: UserRole[] = ['super_admin', 'admin', 'manager', 'staff'];
     const assignedRole: UserRole = validRoles.includes(role as UserRole) ? (role as UserRole) : 'staff';
 
     // Check if phone already registered
@@ -116,7 +135,16 @@ export async function POST(req: NextRequest) {
       finalMenus = allowedMenus.filter((m: string) => ALL_MENU_IDS.includes(m as typeof ALL_MENU_IDS[number]));
     }
     if (finalMenus.length === 0) {
-      finalMenus = assignedRole === 'admin' ? [...ALL_MENU_IDS] : ['billing', 'parties', 'products'];
+      finalMenus = (assignedRole === 'super_admin' || assignedRole === 'admin') 
+        ? [...ALL_MENU_IDS] 
+        : (assignedRole === 'manager'
+            ? ['overview', 'billing', 'stock-intake', 'daily-expense', 'parties', 'sales-persons', 'products', 'attendance']
+            : ['billing', 'parties', 'products']);
+    }
+
+    // Overview is strictly prohibited for staff
+    if (assignedRole === 'staff') {
+      finalMenus = finalMenus.filter((m: string) => m !== 'overview');
     }
 
     const newUser = await UserModel.create({
@@ -124,7 +152,7 @@ export async function POST(req: NextRequest) {
       phone: cleanPhone,
       password: hashedPassword,
       role: assignedRole,
-      branch: branch?.trim() || 'Delhi',
+      branch: branch?.trim() || 'Ranchi',
       isActive: Boolean(isActive),
       allowedMenus: finalMenus
     });

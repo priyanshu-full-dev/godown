@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
               freight: c.freight || '',
               delivery: c.delivery || '',
               notes: c.notes || '',
-              branch: c.branch || 'Delhi'
+              branch: c.branch || 'Ranchi'
             });
           }
         }
@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
               freight: 'Paid by depo 420',
               delivery: 'Hazaribagh',
               notes: 'Regular dealer for ACP sheets',
-              branch: 'Delhi'
+              branch: 'Ranchi'
             },
             {
               partyName: 'A.B.G. International (Apna Art)',
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest) {
               freight: 'Paid by Party',
               delivery: 'RNC',
               notes: 'Direct delivery',
-              branch: 'Delhi'
+              branch: 'Ranchi'
             },
             {
               partyName: 'A.B.G International (Pushpranjan Sir)',
@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
               freight: '700 Paid by Party',
               delivery: 'Vikash Chowk',
               notes: 'Wholesale order',
-              branch: 'Delhi'
+              branch: 'Ranchi'
             }
           );
         }
@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
       delivery: doc.delivery || '',
       address: doc.address || '',
       notes: doc.notes || '',
-      branch: doc.branch || 'Delhi',
+      branch: doc.branch || 'Ranchi',
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt
     }));
@@ -159,7 +159,7 @@ export async function POST(req: NextRequest) {
       delivery: delivery?.trim() || '',
       address: address?.trim() || '',
       notes: notes?.trim() || '',
-      branch: branch || 'Delhi'
+      branch: branch || 'Ranchi'
     });
 
     return NextResponse.json({

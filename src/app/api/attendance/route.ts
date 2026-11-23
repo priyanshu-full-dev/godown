@@ -60,7 +60,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // Rule: "ager ek bar select ho gya wahi dikhayga or change nhi hoga"
+    // Rule: Once attendance is marked for a day, it remains locked and cannot be changed.
     // Check if an existing record already has an active status for this date
     const existing = await AttendanceModel.findOne({ employeeId, date });
 
@@ -82,7 +82,7 @@ export async function POST(req: Request) {
     const employeeName = emp?.name || body.employeeName || 'Staff';
     const employeeCode = emp?.employeeCode || body.employeeCode || 'EMP-100';
     const role = emp?.role || body.role || 'Staff';
-    const branch = emp?.branch || body.branch || 'Delhi';
+    const branch = emp?.branch || body.branch || 'Ranchi';
 
     let calcWorkHours = workHours ?? 0;
     let finalCheckIn = checkIn ?? '--';

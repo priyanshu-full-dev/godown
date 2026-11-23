@@ -21,7 +21,7 @@ export async function GET(
         id: sp._id.toString(),
         name: sp.name,
         phone: sp.phone || '',
-        branch: sp.branch || 'Delhi',
+        branch: sp.branch || 'Ranchi',
         isActive: sp.isActive !== false,
         notes: sp.notes || '',
         createdAt: sp.createdAt,
@@ -65,7 +65,7 @@ export async function PUT(
       {
         name: name.trim(),
         phone: phone?.trim() || '',
-        branch: branch?.trim() || 'Delhi',
+        branch: branch?.trim() || 'Ranchi',
         isActive: typeof isActive === 'boolean' ? isActive : true,
         notes: notes?.trim() || ''
       },

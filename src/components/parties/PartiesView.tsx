@@ -522,7 +522,7 @@ export default function PartiesView({
                   <option value="">-- Select Sales Person --</option>
                   {salesPersonsList.map(sp => (
                     <option key={sp.id} value={sp.name}>
-                      {sp.name} ({sp.branch || 'Delhi'})
+                      {sp.name} ({sp.branch || 'Ranchi'})
                     </option>
                   ))}
                   {formSalesPerson && !salesPersonsList.some(s => s.name === formSalesPerson) && (
@@ -688,7 +688,7 @@ export default function PartiesView({
                 Warehouse Inventory & Dispatches Management
               </p>
               <p className="text-[0.68rem] text-slate-500">
-                Delhi Hub • Ph: +91 9876543210
+                Ranchi Hub • Ph: +91 9876543210
               </p>
             </div>
 

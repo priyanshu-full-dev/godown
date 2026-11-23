@@ -27,7 +27,7 @@ export async function POST(req: Request) {
         employeeName: emp.name,
         employeeCode: emp.employeeCode,
         role: emp.role,
-        branch: emp.branch || 'Delhi',
+        branch: emp.branch || 'Ranchi',
         date,
         checkIn: '08:45 AM',
         checkOut: '05:00 PM',

@@ -164,6 +164,26 @@ export default function AttendancePageContainer({ initialEmployeeId }: Attendanc
     }
   }, []);
 
+  const handleDeleteEmployee = useCallback(async (employeeId: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const res = await fetch(`/api/employees/${encodeURIComponent(employeeId)}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to delete employee' };
+      }
+
+      setEmployees(prev => prev.filter(e => e.id !== employeeId && e.employeeCode !== employeeId));
+      setAttendanceRecords(prev => prev.filter(r => r.employeeId !== employeeId && r.employeeCode !== employeeId));
+      return { success: true };
+    } catch (err: unknown) {
+      console.error('Delete employee error:', err);
+      const msg = err instanceof Error ? err.message : 'Network error deleting employee';
+      return { success: false, error: msg };
+    }
+  }, []);
+
   if (isLoading && employees.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[300px] gap-3 text-text-muted">
@@ -180,6 +200,7 @@ export default function AttendancePageContainer({ initialEmployeeId }: Attendanc
       initialEmployeeId={initialEmployeeId}
       onUpdateAttendance={handleUpdateAttendance}
       onAddEmployee={handleAddEmployee}
+      onDeleteEmployee={handleDeleteEmployee}
       onRecordAttendance={handleRecordAttendance}
       onMarkAllPresent={handleMarkAllPresent}
       onDateChange={handleDateChange}

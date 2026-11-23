@@ -71,7 +71,7 @@ const ChallanSchema: Schema = new Schema(
       enum: ['issued', 'delivered', 'cancelled'], 
       default: 'issued' 
     },
-    branch: { type: String, default: 'Delhi' }
+    branch: { type: String, default: 'Ranchi' }
   },
   {
     timestamps: true

@@ -9,7 +9,10 @@ import {
   Search, 
   CheckCircle2, 
   XCircle, 
+  AlertCircle,
+  AlertTriangle,
   Edit3, 
+  Trash2,
   X,
   Phone,
   Sun,
@@ -24,6 +27,7 @@ import {
   AttendanceRecord, 
   AttendanceStatus 
 } from '../../lib/data';
+import { useAuth } from '@/context/AuthContext';
 import EmployeeDetailView from './EmployeeDetailView';
 
 interface AttendanceViewProps {
@@ -32,6 +36,7 @@ interface AttendanceViewProps {
   initialEmployeeId?: string | null;
   onUpdateAttendance: (updatedRecord: AttendanceRecord) => void;
   onAddEmployee: (newEmployee: Omit<Employee, 'id'>) => void;
+  onDeleteEmployee?: (employeeId: string) => Promise<{ success: boolean; error?: string } | boolean>;
   onRecordAttendance: (newRecord: Omit<AttendanceRecord, 'id'>) => void;
   onMarkAllPresent?: (date: string) => Promise<void>;
   onDateChange?: (date: string) => void;
@@ -77,11 +82,56 @@ export default function AttendanceView({
   initialEmployeeId,
   onUpdateAttendance,
   onAddEmployee,
+  onDeleteEmployee,
   onRecordAttendance,
   onMarkAllPresent,
   onDateChange
 }: AttendanceViewProps) {
   const router = useRouter();
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'super_admin' || user?.role === 'admin';
+
+  // Custom Delete Modal & Toast State (no native browser popups!)
+  const [employeeToDelete, setEmployeeToDelete] = useState<{ id: string; name: string; code: string } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => {
+      setToast(null);
+    }, 3500);
+  };
+
+  const handleRequestDelete = (empId: string, empName: string, empCode: string) => {
+    if (!isSuperAdmin) {
+      showToast('Only Super Admin is authorized to delete employees.', 'error');
+      return;
+    }
+    setEmployeeToDelete({ id: empId, name: empName, code: empCode });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!employeeToDelete) return;
+    setIsDeleting(true);
+    try {
+      if (onDeleteEmployee) {
+        const result = await onDeleteEmployee(employeeToDelete.id);
+        if (typeof result === 'object' && result?.success === false) {
+          showToast(result.error || 'Failed to delete employee.', 'error');
+        } else {
+          showToast(`Employee "${employeeToDelete.name}" (${employeeToDelete.code}) was deleted successfully.`, 'success');
+          setEmployeeToDelete(null);
+        }
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete employee.';
+      showToast(msg, 'error');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | AttendanceStatus>('All');
   const [selectedDate, setSelectedDate] = useState<string>(
@@ -203,7 +253,7 @@ export default function AttendanceView({
     });
   }, [employees, dateRecords, searchTerm, statusFilter, selectedDate]);
 
-  // Quick toggle status for a row - once marked, locked ("change nhi hoga")
+  // Quick toggle status for a row - once marked, locked and cannot be changed
   const handleQuickStatusChange = (row: AttendanceRecord, newStatus: AttendanceStatus) => {
     if (row.status === 'Present' || row.status === 'Absent' || row.status === 'Half Day' || row.status === 'On Leave') {
       return; // Already selected, cannot change!
@@ -323,7 +373,7 @@ export default function AttendanceView({
       employeeCode: code,
       role: newEmpRole,
       phone: newEmpPhone.trim() || '+91 98000 00000',
-      branch: 'Delhi',
+      branch: 'Ranchi',
       shift: newEmpShift,
       joiningDate: new Date().toISOString().split('T')[0]
     });
@@ -575,6 +625,8 @@ export default function AttendanceView({
         onBack={handleBackToAttendanceList}
         onUpdateAttendance={onUpdateAttendance}
         onRecordAttendance={onRecordAttendance}
+        onDeleteEmployee={onDeleteEmployee}
+        isSuperAdmin={isSuperAdmin}
       />
     );
   }
@@ -903,13 +955,25 @@ export default function AttendanceView({
 
                       {/* Action */}
                       <td className="py-3.5 px-4 text-right">
-                        <button
-                          onClick={() => handleOpenEdit(row)}
-                          className="glass-button py-1 px-2 text-text-muted hover:text-text-primary rounded text-xs inline-flex items-center cursor-pointer"
-                          title="Edit check-in time & remarks"
-                        >
-                          <Edit3 size={13} />
-                        </button>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => handleOpenEdit(row)}
+                            className="glass-button py-1 px-2 text-text-muted hover:text-text-primary rounded text-xs inline-flex items-center cursor-pointer"
+                            title="Edit check-in time & remarks"
+                          >
+                            <Edit3 size={13} />
+                          </button>
+                          {isSuperAdmin && (
+                            <button
+                              onClick={() => handleRequestDelete(row.employeeId, row.employeeName, row.employeeCode)}
+                              disabled={isDeleting && employeeToDelete?.id === row.employeeId}
+                              className="glass-button py-1 px-2 text-rose-500 hover:text-rose-400 hover:bg-rose-500/10 border-rose-500/20 rounded text-xs inline-flex items-center cursor-pointer transition-colors"
+                              title="Delete Employee (Super Admin Only)"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -985,6 +1049,17 @@ export default function AttendanceView({
                         <span>Absent</span>
                       </button>
                     </div>
+                  )}
+
+                  {isSuperAdmin && (
+                    <button
+                      onClick={() => handleRequestDelete(row.employeeId, row.employeeName, row.employeeCode)}
+                      disabled={isDeleting && employeeToDelete?.id === row.employeeId}
+                      className="p-1.5 text-rose-500 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors shrink-0"
+                      title="Delete Employee (Super Admin Only)"
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   )}
                 </div>
               );
@@ -1249,7 +1324,7 @@ export default function AttendanceView({
                 Download Excel Sheet
               </h3>
               <p className="text-xs text-text-muted mt-0.5">
-                Kis duration ka attendance download karna chahte hain?
+                Select the attendance date range to download:
               </p>
             </div>
 
@@ -1265,7 +1340,7 @@ export default function AttendanceView({
               >
                 <div className="flex flex-col gap-0.5">
                   <span className="font-semibold text-sm">Today&apos;s Attendance</span>
-                  <span className="text-[0.72rem] text-text-muted">Aaj ki attendance ({todayStr})</span>
+                  <span className="text-[0.72rem] text-text-muted">Today&apos;s records ({todayStr})</span>
                 </div>
                 <input
                   type="radio"
@@ -1287,8 +1362,8 @@ export default function AttendanceView({
               >
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-semibold text-sm">Entire Month (Pure Month Ka)</span>
-                    <span className="text-[0.72rem] text-text-muted">Chune hue month ki poori sheet</span>
+                    <span className="font-semibold text-sm">Entire Month</span>
+                    <span className="text-[0.72rem] text-text-muted">Complete records for selected month</span>
                   </div>
                   <input
                     type="radio"
@@ -1323,8 +1398,8 @@ export default function AttendanceView({
               >
                 <div className="flex items-center justify-between">
                   <div className="flex flex-col gap-0.5">
-                    <span className="font-semibold text-sm">By Date Range (Select Date)</span>
-                    <span className="text-[0.72rem] text-text-muted">Apni pasand ki dates select karein</span>
+                    <span className="font-semibold text-sm">By Date Range</span>
+                    <span className="text-[0.72rem] text-text-muted">Select custom start and end dates</span>
                   </div>
                   <input
                     type="radio"
@@ -1378,6 +1453,76 @@ export default function AttendanceView({
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* MODAL 4: Custom Delete Employee Confirmation Modal (No Native Alerts) */}
+      {employeeToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-[fadeIn_0.15s_ease-out]">
+          <div className="glass-panel w-full max-w-md p-6 flex flex-col gap-4 border border-rose-500/30 bg-bg-secondary shadow-2xl relative rounded-2xl">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-400 shrink-0">
+                <AlertTriangle size={22} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-base font-bold text-text-primary">Delete Employee</h3>
+                <p className="text-xs text-text-muted mt-1 leading-relaxed">
+                  Are you sure you want to permanently delete this employee? This action cannot be undone and will permanently remove their attendance records.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-bg-tertiary/70 border border-glass-border flex items-center justify-between">
+              <div>
+                <p className="text-sm font-semibold text-text-primary">{employeeToDelete.name}</p>
+                <p className="text-xs text-text-muted font-mono">{employeeToDelete.code}</p>
+              </div>
+              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                Permanent Delete
+              </span>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-glass-border">
+              <button
+                type="button"
+                onClick={() => setEmployeeToDelete(null)}
+                disabled={isDeleting}
+                className="glass-button px-4 py-2 text-xs font-medium text-text-muted hover:text-text-primary rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={isDeleting}
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-2 cursor-pointer shadow-lg shadow-rose-900/30 transition-all disabled:opacity-50"
+              >
+                {isDeleting ? (
+                  <>
+                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} />
+                    <span>Delete Employee</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* FLOATING TOASTER NOTIFICATION */}
+      {toast && (
+        <div className={`fixed top-6 right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-sm font-medium border backdrop-blur-md transition-all animate-in fade-in slide-in-from-top-3 ${
+          toast.type === 'success' 
+            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
+            : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+        }`}>
+          {toast.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+          <span>{toast.message}</span>
         </div>
       )}
     </div>

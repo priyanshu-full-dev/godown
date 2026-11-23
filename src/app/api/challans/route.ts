@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { ChallanModel, IChallan } from '@/models/Challan';
 import { ProductModel } from '@/models/Product';
+import { getCurrentUserFromReq } from '@/lib/auth';
+import { logAuditNotification } from '@/lib/auditNotification';
 
 export async function GET(req: NextRequest) {
   try {
@@ -59,7 +61,7 @@ export async function GET(req: NextRequest) {
       totalAmount: doc.totalAmount || 0,
       notes: doc.notes || '',
       status: doc.status || 'issued',
-      branch: doc.branch || 'Delhi',
+      branch: doc.branch || 'Ranchi',
       createdAt: doc.createdAt
     }));
 
@@ -97,7 +99,7 @@ export async function POST(req: NextRequest) {
       totalAmount = 0,
       notes = '',
       deductStock = true,
-      branch = 'Delhi'
+      branch = 'Ranchi'
     } = body;
 
     if (!partyName || !items || items.length === 0) {
@@ -158,6 +160,29 @@ export async function POST(req: NextRequest) {
         }
       }
     }
+
+    // Log audit notification for Super Admin
+    const currentUser = await getCurrentUserFromReq(req);
+    await logAuditNotification({
+      type: 'challan_create',
+      title: 'Challan Issued',
+      description: `${currentUser?.name || newChallan.salesPerson || 'A user'} generated Challan #${newChallan.challanNo} for "${newChallan.partyName}" (${newChallan.totalPieces} pc • ₹${newChallan.totalAmount.toLocaleString('en-IN')})`,
+      actor: {
+        id: currentUser?.userId,
+        name: currentUser?.name || newChallan.salesPerson || 'Staff User',
+        phone: currentUser?.phone,
+        role: currentUser?.role || 'staff'
+      },
+      payload: {
+        challanId: newChallan._id.toString(),
+        challanNo: newChallan.challanNo,
+        partyName: newChallan.partyName,
+        items: newChallan.items,
+        totalPieces: newChallan.totalPieces,
+        totalAmount: newChallan.totalAmount,
+        deductStock
+      }
+    });
 
     return NextResponse.json({
       success: true,

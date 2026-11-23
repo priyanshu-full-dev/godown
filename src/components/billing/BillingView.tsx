@@ -452,7 +452,7 @@ export default function BillingView({
         id: resData.data.id,
         ...payload,
         status: 'issued',
-        branch: 'Delhi',
+        branch: 'Ranchi',
         createdAt: new Date().toISOString()
       };
 
@@ -477,7 +477,7 @@ export default function BillingView({
               freight: formFreight.trim(),
               delivery: formDelivery.trim(),
               notes: formNotes.trim(),
-              branch: 'Delhi'
+              branch: 'Ranchi'
             })
           })
             .then(r => r.json())

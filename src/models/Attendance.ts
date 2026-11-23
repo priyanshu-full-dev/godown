@@ -24,7 +24,7 @@ const AttendanceSchema: Schema = new Schema(
     employeeName: { type: String, required: true },
     employeeCode: { type: String, required: true },
     role: { type: String, required: true },
-    branch: { type: String, default: 'Delhi' },
+    branch: { type: String, default: 'Ranchi' },
     date: { type: String, required: true, index: true }, // Format: YYYY-MM-DD
     checkIn: { type: String, default: '--' },
     checkOut: { type: String, default: '--' },

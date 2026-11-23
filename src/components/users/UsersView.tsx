@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import { 
   UserCog, 
   Plus, 
@@ -31,7 +32,8 @@ import {
   LayoutGrid,
   List,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Crown
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { ChallanRecord } from '../billing/BillingView';
@@ -41,7 +43,7 @@ export interface UserItem {
   id: string;
   name: string;
   phone: string;
-  role: 'admin' | 'manager' | 'staff';
+  role: 'super_admin' | 'admin' | 'manager' | 'staff';
   branch: string;
   isActive: boolean;
   allowedMenus?: string[];
@@ -52,10 +54,14 @@ export interface UserItem {
 interface UsersViewProps {
   initialUsers: UserItem[];
   initialChallans?: ChallanRecord[];
+  initialUserId?: string;
 }
 
 export const MENU_DEFINITIONS = [
+  { id: 'overview', label: 'Overview', desc: 'Warehouse dashboard, sales metrics & KPI analytics' },
   { id: 'billing', label: 'Billing & Challan', desc: 'Create, search and print delivery challans' },
+  { id: 'stock-intake', label: 'Stock Intake', desc: 'Record incoming supplier shipments & increase inventory stock' },
+  { id: 'daily-expense', label: 'Daily Expense', desc: 'Log daily warehouse petty cash, tea, cartage & monthly totals' },
   { id: 'parties', label: 'Parties', desc: 'Customer, dealer & transport directory' },
   { id: 'sales-persons', label: 'Sales Persons', desc: 'Sales representatives selectable on Challans' },
   { id: 'products', label: 'Products', desc: 'Warehouse catalog, categories and inventory' },
@@ -109,22 +115,50 @@ function parseChallanMonthKey(dateStr?: string): { key: string; label: string; y
 
 export default function UsersView({ 
   initialUsers,
-  initialChallans = []
+  initialChallans = [],
+  initialUserId
 }: UsersViewProps) {
-  const { user: currentUser } = useAuth();
+  const router = useRouter();
+  const { user: currentUser, refreshUser } = useAuth();
   const [users, setUsers] = useState<UserItem[]>(initialUsers);
   const [challans] = useState<ChallanRecord[]>(initialChallans);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedRoleFilter, setSelectedRoleFilter] = useState<'all' | 'admin' | 'manager' | 'staff'>('all');
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState<'all' | 'super_admin' | 'admin' | 'manager' | 'staff'>('all');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
-  // Selected User for Sales History View
-  const [selectedUser, setSelectedUser] = useState<UserItem | null>(null);
+  // Selected User for Sales History View (Derived from route param or local selection)
+  const [internalSelectedUser, setInternalSelectedUser] = useState<UserItem | null>(null);
   const [userSalesSearchTerm, setUserSalesSearchTerm] = useState('');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [showPdfReport, setShowPdfReport] = useState(false);
   const [activePreviewChallan, setActivePreviewChallan] = useState<ChallanRecord | null>(null);
   const [expandedChallanKeys, setExpandedChallanKeys] = useState<Set<string>>(new Set());
+
+  // Derive active selected user from route param or local selection
+  const selectedUser = useMemo(() => {
+    if (initialUserId && users.length > 0) {
+      const decodedParam = decodeURIComponent(initialUserId).trim().toLowerCase();
+      return users.find(
+        u => u.id.toLowerCase() === decodedParam ||
+             u.name.toLowerCase() === decodedParam ||
+             u.phone === decodedParam
+      ) || null;
+    }
+    return internalSelectedUser;
+  }, [initialUserId, users, internalSelectedUser]);
+
+  const handleSelectUser = (u: UserItem) => {
+    setInternalSelectedUser(u);
+    setSelectedMonth('all');
+    router.push(`/users/${encodeURIComponent(u.id)}`);
+  };
+
+  const handleBackToUsersList = () => {
+    setInternalSelectedUser(null);
+    setUserSalesSearchTerm('');
+    setSelectedMonth('all');
+    router.push('/users');
+  };
 
   const toggleRowExpand = (key: string) => {
     setExpandedChallanKeys(prev => {
@@ -146,8 +180,8 @@ export default function UsersView({
   const [formName, setFormName] = useState('');
   const [formPhone, setFormPhone] = useState('');
   const [formPassword, setFormPassword] = useState('');
-  const [formRole, setFormRole] = useState<'admin' | 'manager' | 'staff'>('staff');
-  const [formBranch, setFormBranch] = useState('Delhi');
+  const [formRole, setFormRole] = useState<'super_admin' | 'admin' | 'manager' | 'staff'>('staff');
+  const [formBranch, setFormBranch] = useState('Ranchi');
   const [formIsActive, setFormIsActive] = useState(true);
   const [formAllowedMenus, setFormAllowedMenus] = useState<string[]>(['billing', 'parties', 'products']);
   const [showPassword, setShowPassword] = useState(false);
@@ -168,7 +202,7 @@ export default function UsersView({
     setFormPhone('');
     setFormPassword('');
     setFormRole('staff');
-    setFormBranch('Delhi');
+    setFormBranch('Ranchi');
     setFormIsActive(true);
     setFormAllowedMenus(['billing', 'parties', 'products']);
     setShowPassword(false);
@@ -182,12 +216,16 @@ export default function UsersView({
     setFormPhone(u.phone);
     setFormPassword(''); // blank means don't change
     setFormRole(u.role);
-    setFormBranch(u.branch || 'Delhi');
+    setFormBranch(u.branch || 'Ranchi');
     setFormIsActive(u.isActive !== false);
     setFormAllowedMenus(
       Array.isArray(u.allowedMenus) && u.allowedMenus.length > 0
-        ? u.allowedMenus
-        : (u.role === 'admin' ? MENU_DEFINITIONS.map(m => m.id) : ['billing', 'parties', 'products'])
+        ? (u.role === 'staff' ? u.allowedMenus.filter(m => m !== 'overview') : u.allowedMenus)
+        : ((u.role === 'super_admin' || u.role === 'admin') 
+            ? MENU_DEFINITIONS.map(m => m.id) 
+            : (u.role === 'manager'
+                ? ['overview', 'billing', 'stock-intake', 'daily-expense', 'parties', 'sales-persons', 'products', 'attendance']
+                : ['billing', 'parties', 'products']))
     );
     setShowPassword(false);
     setFormError(null);
@@ -195,18 +233,21 @@ export default function UsersView({
   };
 
   // Change role and auto-suggest menus
-  const handleRoleChange = (role: 'admin' | 'manager' | 'staff') => {
+  const handleRoleChange = (role: 'super_admin' | 'admin' | 'manager' | 'staff') => {
     setFormRole(role);
-    if (role === 'admin') {
+    if (role === 'super_admin' || role === 'admin') {
       setFormAllowedMenus(MENU_DEFINITIONS.map(m => m.id));
     } else if (role === 'manager') {
-      setFormAllowedMenus(['billing', 'parties', 'products', 'attendance']);
+      setFormAllowedMenus(['overview', 'billing', 'stock-intake', 'daily-expense', 'parties', 'sales-persons', 'products', 'attendance']);
     } else {
       setFormAllowedMenus(['billing', 'parties', 'products']);
     }
   };
 
   const toggleMenuPermission = (menuId: string) => {
+    if (menuId === 'overview' && formRole === 'staff') {
+      return; // Overview is strictly reserved for Admin & Manager
+    }
     setFormAllowedMenus(prev => {
       if (prev.includes(menuId)) {
         if (prev.length <= 1) {
@@ -251,7 +292,7 @@ export default function UsersView({
         name: formName.trim(),
         phone: cleanPhone,
         role: formRole,
-        branch: formBranch.trim() || 'Delhi',
+        branch: formBranch.trim() || 'Ranchi',
         isActive: formIsActive,
         allowedMenus: formAllowedMenus
       };
@@ -275,7 +316,12 @@ export default function UsersView({
 
         setUsers(prev => prev.map(u => u.id === editingUser.id ? data.data : u));
         if (selectedUser?.id === editingUser.id) {
-          setSelectedUser(data.data);
+          setInternalSelectedUser(data.data);
+        }
+        await refreshUser();
+        // Broadcast permission change so all open tabs update their sidebar immediately
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('godown_permissions_updated', String(Date.now()));
         }
         showToast(`User "${payload.name}" updated successfully`);
       } else {
@@ -316,7 +362,7 @@ export default function UsersView({
       if (res.ok && data.success) {
         setUsers(prev => prev.filter(u => u.id !== id));
         if (selectedUser?.id === id) {
-          setSelectedUser(null);
+          handleBackToUsersList();
         }
         showToast(`User "${name}" deleted`);
       } else {
@@ -341,8 +387,8 @@ export default function UsersView({
         (c.salesPerson || '').trim().toLowerCase() === uNameClean
       );
 
-      // If user is Admin and has no specific name match, they manage all warehouse challans
-      if (userChallans.length === 0 && u.role === 'admin') {
+      // If user is Admin or Super Admin and has no specific name match, they manage all warehouse challans
+      if (userChallans.length === 0 && (u.role === 'admin' || u.role === 'super_admin')) {
         userChallans = challans;
       }
 
@@ -378,7 +424,7 @@ export default function UsersView({
       (c.salesPerson || '').trim().toLowerCase() === uNameClean
     );
 
-    if (userChallans.length === 0 && selectedUser.role === 'admin') {
+    if (userChallans.length === 0 && (selectedUser.role === 'admin' || selectedUser.role === 'super_admin')) {
       userChallans = challans;
     }
 
@@ -402,7 +448,7 @@ export default function UsersView({
       (c.salesPerson || '').trim().toLowerCase() === uNameClean
     );
 
-    if (list.length === 0 && selectedUser.role === 'admin') {
+    if (list.length === 0 && (selectedUser.role === 'admin' || selectedUser.role === 'super_admin')) {
       list = challans;
     }
 
@@ -469,12 +515,20 @@ export default function UsersView({
 
   // Counts
   const totalCount = users.length;
+  const superAdminCount = users.filter(u => u.role === 'super_admin').length;
   const adminCount = users.filter(u => u.role === 'admin').length;
   const managerCount = users.filter(u => u.role === 'manager').length;
   const staffCount = users.filter(u => u.role === 'staff').length;
 
   const getRoleBadge = (role: string) => {
     switch (role) {
+      case 'super_admin':
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[0.68rem] font-bold bg-gradient-to-r from-purple-500/20 via-pink-500/20 to-amber-500/20 text-purple-700 dark:text-purple-300 border border-purple-500/40 shadow-xs">
+            <Crown size={11} className="text-amber-500" />
+            <span>Super Admin</span>
+          </span>
+        );
       case 'admin':
         return (
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[0.68rem] font-bold bg-purple-500/15 text-purple-600 dark:text-purple-400 border border-purple-500/30">
@@ -509,12 +563,12 @@ export default function UsersView({
       >
         <div 
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-xl bg-bg-secondary border border-glass-border rounded-3xl p-5 sm:p-7 shadow-2xl flex flex-col gap-5 max-h-[92vh] overflow-y-auto"
+          className="w-full max-w-xl bg-bg-secondary border border-glass-border rounded-3xl p-5 sm:p-6 shadow-2xl flex flex-col gap-3 max-h-[90vh] overflow-hidden"
         >
           {/* Modal Header */}
-          <div className="flex items-center justify-between pb-3 border-b border-glass-border">
+          <div className="flex items-center justify-between pb-3 border-b border-glass-border shrink-0">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
                 <UserCog size={20} />
               </div>
               <div>
@@ -537,13 +591,15 @@ export default function UsersView({
           </div>
 
           {formError && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs flex items-center gap-2 shrink-0">
               <AlertCircle size={16} className="shrink-0" />
               <span>{formError}</span>
             </div>
           )}
 
-          <form onSubmit={handleSubmitUser} className="flex flex-col gap-4">
+          <form onSubmit={handleSubmitUser} className="flex flex-col gap-4 min-h-0 flex-1 overflow-hidden">
+            {/* Scrollable Form Body */}
+            <div className="flex-1 overflow-y-auto pr-1 flex flex-col gap-4">
             {/* Full Name */}
             <div className="flex flex-col gap-1.5">
               <label className="text-xs font-semibold text-text-secondary">Full Name *</label>
@@ -608,16 +664,17 @@ export default function UsersView({
             {/* Role Selection */}
             <div className="flex flex-col gap-2">
               <label className="text-xs font-semibold text-text-secondary">Account Role</label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
-                  { role: 'staff', label: 'Staff', desc: 'Standard warehouse operator' },
-                  { role: 'manager', label: 'Manager', desc: 'Can manage billing & stock' },
-                  { role: 'admin', label: 'Admin', desc: 'Full system access & users' }
+                  { role: 'staff', label: 'Staff', desc: 'Warehouse operator' },
+                  { role: 'manager', label: 'Manager', desc: 'Billing & stock' },
+                  { role: 'admin', label: 'Admin', desc: 'System & user access' },
+                  { role: 'super_admin', label: '👑 Super Admin', desc: 'Audit bell & Undo actions' }
                 ].map((item) => (
                   <button
                     key={item.role}
                     type="button"
-                    onClick={() => handleRoleChange(item.role as 'admin' | 'manager' | 'staff')}
+                    onClick={() => handleRoleChange(item.role as 'super_admin' | 'admin' | 'manager' | 'staff')}
                     className={`p-2.5 rounded-xl border text-left cursor-pointer transition-all flex flex-col gap-1 ${
                       formRole === item.role
                         ? 'bg-purple-600/15 border-purple-500/50 shadow-xs'
@@ -644,15 +701,18 @@ export default function UsersView({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {MENU_DEFINITIONS.map((m) => {
-                  const isChecked = formAllowedMenus.includes(m.id);
+                  const isStaffRestricted = m.id === 'overview' && formRole === 'staff';
+                  const isChecked = formAllowedMenus.includes(m.id) && !isStaffRestricted;
                   return (
                     <div
                       key={m.id}
-                      onClick={() => toggleMenuPermission(m.id)}
-                      className={`p-2.5 rounded-xl border cursor-pointer transition-all flex items-start gap-2.5 ${
-                        isChecked
-                          ? 'bg-blue-600/10 border-blue-500/40'
-                          : 'bg-white/[0.02] border-glass-border hover:bg-white/5 opacity-60'
+                      onClick={() => !isStaffRestricted && toggleMenuPermission(m.id)}
+                      className={`p-2.5 rounded-xl border transition-all flex items-start gap-2.5 ${
+                        isStaffRestricted
+                          ? 'opacity-40 cursor-not-allowed bg-white/[0.01] border-glass-border'
+                          : isChecked
+                            ? 'cursor-pointer bg-blue-600/10 border-blue-500/40'
+                            : 'cursor-pointer bg-white/[0.02] border-glass-border hover:bg-white/5 opacity-60'
                       }`}
                     >
                       <div className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
@@ -661,7 +721,12 @@ export default function UsersView({
                         {isChecked && <Check size={11} strokeWidth={3} />}
                       </div>
                       <div className="flex flex-col min-w-0">
-                        <span className="font-semibold text-xs text-text-primary leading-tight">{m.label}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-xs text-text-primary leading-tight">{m.label}</span>
+                          {isStaffRestricted && (
+                            <span className="text-[0.55rem] px-1 py-0.2 rounded bg-amber-500/15 text-amber-400 font-bold">Admin/Mgr</span>
+                          )}
+                        </div>
                         <span className="text-[0.62rem] text-text-muted leading-tight">{m.desc}</span>
                       </div>
                     </div>
@@ -678,7 +743,7 @@ export default function UsersView({
                   type="text"
                   value={formBranch}
                   onChange={(e) => setFormBranch(e.target.value)}
-                  placeholder="Delhi"
+                  placeholder="Ranchi"
                   className="glass-input text-xs py-2 rounded-xl"
                 />
               </div>
@@ -695,9 +760,10 @@ export default function UsersView({
                 </select>
               </div>
             </div>
+            </div>
 
-            {/* Modal Actions */}
-            <div className="flex items-center justify-end gap-3 pt-3 border-t border-glass-border">
+            {/* Sticky Modal Actions (Always Visible!) */}
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-glass-border shrink-0 bg-bg-secondary">
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
@@ -795,7 +861,7 @@ export default function UsersView({
                 Warehouse Inventory & Dispatches Management
               </p>
               <p className="text-[0.68rem] text-slate-500">
-                Delhi Hub • Ph: +91 9876543210
+                Ranchi Hub • Ph: +91 9876543210
               </p>
             </div>
 
@@ -822,7 +888,7 @@ export default function UsersView({
                 {selectedUser.name} <span className="text-xs uppercase font-bold text-purple-700">({selectedUser.role})</span>
               </span>
               <span className="text-[0.72rem] text-slate-600 font-medium">
-                Branch: {selectedUser.branch || 'Delhi'} • Ph: +91 {selectedUser.phone}
+                Branch: {selectedUser.branch || 'Ranchi'} • Ph: +91 {selectedUser.phone}
               </span>
             </div>
 
@@ -977,11 +1043,7 @@ export default function UsersView({
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => {
-                setSelectedUser(null);
-                setUserSalesSearchTerm('');
-                setSelectedMonth('all');
-              }}
+              onClick={handleBackToUsersList}
               className="py-1.5 px-2.5 rounded-xl text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
               title="Back to all Users"
             >
@@ -993,7 +1055,9 @@ export default function UsersView({
 
             <div className="flex items-center gap-2.5 min-w-0">
               <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs shrink-0 ${
-                selectedUser.role === 'admin'
+                selectedUser.role === 'super_admin'
+                  ? 'bg-gradient-to-br from-purple-500/20 to-pink-500/20 text-purple-400 border border-purple-500/40'
+                  : selectedUser.role === 'admin'
                   ? 'bg-purple-500/15 text-purple-500'
                   : selectedUser.role === 'manager'
                   ? 'bg-amber-500/15 text-amber-500'
@@ -1009,7 +1073,7 @@ export default function UsersView({
                   {getRoleBadge(selectedUser.role)}
                 </div>
                 <span className="text-[0.68rem] text-text-muted truncate">
-                  Branch: {selectedUser.branch || 'Delhi'} • Mobile: +91 {selectedUser.phone}
+                  Branch: {selectedUser.branch || 'Ranchi'} • Mobile: +91 {selectedUser.phone}
                 </span>
               </div>
             </div>
@@ -1415,10 +1479,19 @@ export default function UsersView({
             <ShieldCheck size={20} />
           </div>
           <div className="flex flex-col min-w-0">
-            <span className="text-[0.68rem] text-text-muted font-medium truncate">Admins</span>
-            <span className="text-lg sm:text-xl font-bold text-purple-600 dark:text-purple-400 leading-tight">
-              {adminCount}
+            <span className="text-[0.68rem] text-text-muted font-medium truncate">
+              {superAdminCount > 0 ? 'Admins & Super' : 'Admins'}
             </span>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-lg sm:text-xl font-bold text-purple-600 dark:text-purple-400 leading-tight">
+                {adminCount + superAdminCount}
+              </span>
+              {superAdminCount > 0 && (
+                <span className="text-[0.65rem] font-semibold text-amber-500 flex items-center gap-0.5" title="Super Admin count">
+                  <Crown size={10} /> {superAdminCount}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1475,7 +1548,7 @@ export default function UsersView({
         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5">
           {/* Role Filter Tabs */}
           <div className="flex items-center gap-1 p-1 rounded-xl bg-white/5 border border-glass-border text-xs font-semibold">
-            {(['all', 'admin', 'manager', 'staff'] as const).map((r) => (
+            {(['all', 'super_admin', 'admin', 'manager', 'staff'] as const).map((r) => (
               <button
                 key={r}
                 type="button"
@@ -1486,7 +1559,7 @@ export default function UsersView({
                     : 'text-text-muted hover:text-text-primary'
                 }`}
               >
-                {r === 'all' ? `All (${totalCount})` : r}
+                {r === 'all' ? `All (${totalCount})` : r === 'super_admin' ? 'Super Admin' : r}
               </button>
             ))}
           </div>
@@ -1552,15 +1625,14 @@ export default function UsersView({
               return (
                 <div
                   key={u.id}
-                  onClick={() => {
-                    setSelectedUser(u);
-                    setSelectedMonth('all');
-                  }}
+                  onClick={() => handleSelectUser(u)}
                   className="group relative glass-panel rounded-3xl p-5 border border-glass-border hover:border-purple-500/50 hover:shadow-xl hover:shadow-purple-500/5 transition-all duration-200 cursor-pointer flex flex-col justify-between overflow-hidden bg-gradient-to-b from-white/[0.03] to-transparent"
                 >
                   {/* Accent Top Border Bar */}
                   <div className={`absolute top-0 left-0 right-0 h-1 transition-opacity ${
-                    u.role === 'admin'
+                    u.role === 'super_admin'
+                      ? 'bg-gradient-to-r from-amber-400 via-purple-500 to-pink-500 opacity-90 group-hover:opacity-100'
+                      : u.role === 'admin'
                       ? 'bg-gradient-to-r from-purple-500 to-indigo-600 opacity-70 group-hover:opacity-100'
                       : u.role === 'manager'
                       ? 'bg-gradient-to-r from-amber-500 to-orange-600 opacity-70 group-hover:opacity-100'
@@ -1571,7 +1643,9 @@ export default function UsersView({
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center font-bold text-base shadow-sm shrink-0 group-hover:scale-105 transition-transform ${
-                        u.role === 'admin'
+                        u.role === 'super_admin'
+                          ? 'bg-gradient-to-br from-purple-500/25 via-pink-500/25 to-amber-500/25 text-purple-300 border-purple-500/40 shadow-purple-500/20'
+                          : u.role === 'admin'
                           ? 'bg-purple-500/20 text-purple-400 border-purple-500/30'
                           : u.role === 'manager'
                           ? 'bg-amber-500/20 text-amber-400 border-amber-500/30'
@@ -1640,7 +1714,7 @@ export default function UsersView({
 
                     <div className="flex items-center gap-1 text-[0.7rem] text-text-muted">
                       <Building2 size={12} className="shrink-0" />
-                      <span>{u.branch || 'Delhi'}</span>
+                      <span>{u.branch || 'Ranchi'}</span>
                     </div>
                   </div>
 
@@ -1648,7 +1722,7 @@ export default function UsersView({
                   <div className="mb-3.5 flex flex-wrap gap-1">
                     {Array.isArray(u.allowedMenus) && u.allowedMenus.length === MENU_DEFINITIONS.length ? (
                       <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-400 text-[0.62rem] font-semibold border border-purple-500/20">
-                        All Menus (6)
+                        All Menus ({MENU_DEFINITIONS.length})
                       </span>
                     ) : (
                       (u.allowedMenus || []).map((mId) => {
@@ -1751,10 +1825,7 @@ export default function UsersView({
                     return (
                       <tr
                         key={u.id}
-                        onClick={() => {
-                          setSelectedUser(u);
-                          setSelectedMonth('all');
-                        }}
+                        onClick={() => handleSelectUser(u)}
                         className="hover:bg-purple-500/[0.04] transition-colors cursor-pointer group"
                       >
                         {/* Name */}
@@ -1814,7 +1885,7 @@ export default function UsersView({
                         <td className="py-3.5 px-4">
                           {Array.isArray(u.allowedMenus) && u.allowedMenus.length === MENU_DEFINITIONS.length ? (
                             <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 text-[0.68rem] font-semibold">
-                              All Menus (6)
+                              All Menus ({MENU_DEFINITIONS.length})
                             </span>
                           ) : (
                             <span className="text-text-muted text-[0.72rem]">
@@ -1827,7 +1898,7 @@ export default function UsersView({
                         <td className="py-3.5 px-4 text-text-secondary">
                           <div className="flex items-center gap-1">
                             <Building2 size={12} className="text-text-muted shrink-0" />
-                            <span>{u.branch || 'Delhi'}</span>
+                            <span>{u.branch || 'Ranchi'}</span>
                           </div>
                         </td>
 

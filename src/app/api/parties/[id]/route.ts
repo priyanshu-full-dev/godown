@@ -28,7 +28,7 @@ export async function GET(
         delivery: doc.delivery || '',
         address: doc.address || '',
         notes: doc.notes || '',
-        branch: doc.branch || 'Delhi',
+        branch: doc.branch || 'Ranchi',
         createdAt: doc.createdAt,
         updatedAt: doc.updatedAt
       }
@@ -80,7 +80,7 @@ export async function PUT(
         delivery: delivery?.trim() || '',
         address: address?.trim() || '',
         notes: notes?.trim() || '',
-        branch: branch || 'Delhi'
+        branch: branch || 'Ranchi'
       },
       { new: true }
     );

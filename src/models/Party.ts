@@ -26,7 +26,7 @@ const PartySchema: Schema = new Schema(
     delivery: { type: String, default: '', trim: true },
     address: { type: String, default: '', trim: true },
     notes: { type: String, default: '', trim: true },
-    branch: { type: String, default: 'Delhi' }
+    branch: { type: String, default: 'Ranchi' }
   },
   {
     timestamps: true

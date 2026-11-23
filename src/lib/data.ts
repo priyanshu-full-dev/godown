@@ -24,7 +24,7 @@ export interface Product {
   minStock: number;
   unitPrice: number;
   description: string;
-  branch?: 'Delhi' | 'Mumbai' | 'Bangalore';
+  branch?: 'Ranchi' | 'Delhi' | 'Mumbai' | 'Bangalore';
 }
 
 export interface CartItem {
@@ -57,7 +57,7 @@ export interface Sale {
   buyerAddress?: string;
   buyerGstin?: string;
   buyerState?: string;
-  branch: 'Delhi' | 'Mumbai' | 'Bangalore';
+  branch: 'Ranchi' | 'Delhi' | 'Mumbai' | 'Bangalore';
 }
 
 export interface TrackingEvent {
@@ -94,7 +94,7 @@ export interface StockShipment {
   status: 'Pending' | 'Added to Inventory';
   items: StockShipmentItem[];
   recordedAt: string;
-  branch: 'Delhi' | 'Mumbai' | 'Bangalore';
+  branch: 'Ranchi' | 'Delhi' | 'Mumbai' | 'Bangalore';
 }
 
 // Replicate products catalog across branches
@@ -120,7 +120,7 @@ export const INITIAL_SALES: Sale[] = [
     buyerAddress: 'Sector 44, Gurgaon, NCR',
     buyerGstin: '06BAMPS1688F1ZK',
     buyerState: 'Haryana, Code: 06',
-    branch: 'Delhi'
+    branch: 'Ranchi'
   },
   {
     id: 'sale-2',
@@ -139,7 +139,7 @@ export const INITIAL_SALES: Sale[] = [
     buyerAddress: 'Golf Course Road, Gurgaon',
     buyerGstin: '06BDNPS5835A1ZQ',
     buyerState: 'Haryana, Code: 06',
-    branch: 'Delhi'
+    branch: 'Ranchi'
   },
   {
     id: 'sale-3',
@@ -196,7 +196,7 @@ export const INITIAL_SALES: Sale[] = [
     buyerAddress: 'Okhla Industrial Area, New Delhi',
     buyerGstin: '07AAACA1234F1Z1',
     buyerState: 'Delhi, Code: 07',
-    branch: 'Delhi'
+    branch: 'Ranchi'
   },
   {
     id: 'sale-6',
@@ -254,7 +254,7 @@ export const INITIAL_SALES: Sale[] = [
     buyerAddress: 'Sector 56, Gurgaon, NCR',
     buyerGstin: '06BAMPS1688F1ZK',
     buyerState: 'Haryana, Code: 06',
-    branch: 'Delhi'
+    branch: 'Ranchi'
   },
   {
     id: 'sale-9',
@@ -293,7 +293,7 @@ export const INITIAL_SALES: Sale[] = [
     buyerAddress: 'Connaught Place, New Delhi',
     buyerGstin: '07AAACV4455R1Z3',
     buyerState: 'Delhi, Code: 07',
-    branch: 'Delhi'
+    branch: 'Ranchi'
   },
   {
     id: 'sale-11',
@@ -347,7 +347,7 @@ export const INITIAL_STOCK_SHIPMENTS: StockShipment[] = [
     items: [
       { productId: 'prod-1-delhi', productName: 'Premium PVC Foam Board', productCode: 'PVC-18MM-HD', quantity: 50 }
     ],
-    branch: 'Delhi'
+    branch: 'Ranchi'
   },
   {
     id: 'ship-in-2',
@@ -359,7 +359,7 @@ export const INITIAL_STOCK_SHIPMENTS: StockShipment[] = [
     items: [
       { productId: 'prod-10-delhi', productName: 'Soft-Close Hydraulic Hinge (Pair)', productCode: 'HDW-SCH-3D', quantity: 100 }
     ],
-    branch: 'Delhi'
+    branch: 'Ranchi'
   }
 ];
 
@@ -381,7 +381,7 @@ export interface PurchaseOrder {
   date: string;
   status: 'Draft' | 'Ordered' | 'Order Taken' | 'Out for Delivery' | 'Received' | 'Missing Items Reported';
   items: PurchaseOrderItem[];
-  branch: 'Delhi' | 'Mumbai' | 'Bangalore';
+  branch: 'Ranchi' | 'Delhi' | 'Mumbai' | 'Bangalore';
   discrepancyNote?: string;
 }
 
@@ -395,7 +395,7 @@ export const INITIAL_PURCHASE_ORDERS: PurchaseOrder[] = [
     items: [
       { productId: 'prod-10-delhi', productName: 'Soft-Close Hydraulic Hinge (Pair)', productCode: 'HDW-SCH-3D', size: 'Standard', quantity: 200 }
     ],
-    branch: 'Delhi'
+    branch: 'Ranchi'
   },
   {
     id: 'po-2',
@@ -411,7 +411,7 @@ export const INITIAL_PURCHASE_ORDERS: PurchaseOrder[] = [
       { productId: 'prod-17-delhi', productName: 'Plain Cutlery Basket (SS)', productCode: 'HDW-PCB-15420', size: '15"x4"x20"', quantity: 15 },
       { productId: 'prod-18-delhi', productName: 'Design Cutlery Basket (SS)', productCode: 'HDW-DCB-15420', size: '15"x4"x20"', quantity: 15 }
     ],
-    branch: 'Delhi'
+    branch: 'Ranchi'
   },
   {
     id: 'po-3',
@@ -433,7 +433,7 @@ export const INITIAL_PURCHASE_ORDERS: PurchaseOrder[] = [
     items: [
       { productId: 'prod-1-delhi', productName: 'Premium PVC Foam Board 18mm', productCode: 'PVC-18MM-HD', size: '18mm', quantity: 80 }
     ],
-    branch: 'Delhi'
+    branch: 'Ranchi'
   }
 ];
 
@@ -446,7 +446,7 @@ export interface DamagedItem {
   reason: string;
   date: string;
   photoUrl?: string;
-  branch: 'Delhi' | 'Mumbai' | 'Bangalore';
+  branch: 'Ranchi' | 'Delhi' | 'Mumbai' | 'Bangalore';
 }
 
 export const INITIAL_DAMAGED_ITEMS: DamagedItem[] = [
@@ -459,7 +459,7 @@ export const INITIAL_DAMAGED_ITEMS: DamagedItem[] = [
     reason: 'Corner broken during transport unloading',
     date: '2026-07-04',
     photoUrl: '',
-    branch: 'Delhi'
+    branch: 'Ranchi'
   },
   {
     id: 'dmg-2',
@@ -481,7 +481,7 @@ export const INITIAL_DAMAGED_ITEMS: DamagedItem[] = [
     reason: 'Canister puncture leakage in storage area',
     date: '2026-06-22',
     photoUrl: '',
-    branch: 'Delhi'
+    branch: 'Ranchi'
   }
 ];
 
@@ -512,7 +512,7 @@ export interface Employee {
   employeeCode: string;
   role: 'Warehouse Manager' | 'Forklift Operator' | 'Inventory Supervisor' | 'Loading Staff' | 'Quality Inspector' | 'Security';
   phone: string;
-  branch: 'Delhi' | 'Mumbai' | 'Bangalore';
+  branch: 'Ranchi' | 'Delhi' | 'Mumbai' | 'Bangalore';
   shift: 'Morning (8AM - 4PM)' | 'Evening (2PM - 10PM)' | 'Night (10PM - 6AM)';
   joiningDate: string;
 }
@@ -525,7 +525,7 @@ export interface AttendanceRecord {
   employeeName: string;
   employeeCode: string;
   role: string;
-  branch: 'Delhi' | 'Mumbai' | 'Bangalore';
+  branch: 'Ranchi' | 'Delhi' | 'Mumbai' | 'Bangalore';
   date: string;
   checkIn: string;
   checkOut: string;

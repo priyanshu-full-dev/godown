@@ -14,7 +14,9 @@ import {
   Sun, 
   Moon,
   Sparkles,
-  CheckCircle2
+  CheckCircle2,
+  Clock,
+  ShieldAlert
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
@@ -25,6 +27,8 @@ function LoginContent() {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [lockoutSeconds, setLockoutSeconds] = useState(0);
+  const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     if (typeof window !== 'undefined') {
       return (localStorage.getItem('theme') as 'dark' | 'light') || 'dark';
@@ -34,7 +38,8 @@ function LoginContent() {
 
   const { login, user } = useAuth();
   const searchParams = useSearchParams();
-  const redirectTarget = searchParams?.get('from') || '/products';
+  const defaultTarget = user?.role === 'staff' ? '/billing' : '/overview';
+  const redirectTarget = searchParams?.get('from') || defaultTarget;
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -47,9 +52,35 @@ function LoginContent() {
 
   useEffect(() => {
     if (user && !isSubmitting) {
-      window.location.href = redirectTarget;
+      const fromParam = searchParams?.get('from');
+      const target = (user.role === 'staff' && (!fromParam || fromParam.startsWith('/overview')))
+        ? '/billing'
+        : (fromParam || '/overview');
+      window.location.href = target;
     }
-  }, [user, redirectTarget, isSubmitting]);
+  }, [user, searchParams, isSubmitting]);
+
+  // Live countdown timer for rate limit lockout cooldown
+  useEffect(() => {
+    if (lockoutSeconds <= 0) return;
+    const interval = setInterval(() => {
+      setLockoutSeconds((prev) => {
+        if (prev <= 1) {
+          setError('');
+          setAttemptsRemaining(3);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [lockoutSeconds]);
+
+  const formatTimer = (seconds: number) => {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
 
   const toggleTheme = () => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
@@ -66,11 +97,13 @@ function LoginContent() {
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const cleaned = e.target.value.replace(/\D/g, '').slice(0, 10);
     setPhone(cleaned);
-    if (error) setError('');
+    if (error && lockoutSeconds <= 0) setError('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (lockoutSeconds > 0) return;
+
     setError('');
     setSuccessMsg('');
 
@@ -89,7 +122,16 @@ function LoginContent() {
     try {
       const res = await login(phone, password);
       if (!res.success) {
-        setError(res.error || 'Login failed');
+        if (res.lockedOut || (res.retryAfterSeconds && res.retryAfterSeconds > 0)) {
+          setLockoutSeconds(res.retryAfterSeconds || 300);
+          setAttemptsRemaining(0);
+          setError(res.error || 'Account temporarily locked due to 3 failed attempts. Please wait before trying again.');
+        } else {
+          if (typeof res.attemptsRemaining === 'number') {
+            setAttemptsRemaining(res.attemptsRemaining);
+          }
+          setError(res.error || 'Login failed');
+        }
         setIsSubmitting(false);
         return;
       }
@@ -165,12 +207,47 @@ function LoginContent() {
           </div>
 
           {/* Error & Success Feedback Alerts */}
-          {error && (
-            <div className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs animate-in fade-in duration-200">
-              <AlertCircle size={16} className="shrink-0 mt-0.5" />
-              <span className="leading-relaxed">{error}</span>
+          {lockoutSeconds > 0 ? (
+            <div className="flex items-start gap-2.5 p-3.5 rounded-2xl bg-rose-500/15 border-2 border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs animate-in fade-in duration-200">
+              <ShieldAlert size={18} className="shrink-0 mt-0.5 animate-pulse text-rose-500" />
+              <div className="flex flex-col gap-1 min-w-0">
+                <span className="font-bold text-rose-600 dark:text-rose-300">
+                  Account Locked (3 Failed Attempts)
+                </span>
+                <span className="leading-relaxed text-[0.72rem] text-text-secondary">
+                  Security lockout active to protect warehouse data. Please wait{' '}
+                  <strong className="font-mono text-rose-500 font-bold bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/25">
+                    {formatTimer(lockoutSeconds)}
+                  </strong>{' '}
+                  before you can try again.
+                </span>
+              </div>
             </div>
-          )}
+          ) : error ? (
+            <div className="flex flex-col gap-1 p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs animate-in fade-in duration-200">
+              <div className="flex items-start gap-2">
+                <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                <span className="leading-relaxed font-medium">{error}</span>
+              </div>
+              {attemptsRemaining !== null && attemptsRemaining < 3 && attemptsRemaining > 0 && (
+                <div className="flex items-center gap-1.5 pl-6 pt-1 text-[0.68rem] text-text-muted">
+                  <span>Remaining chances:</span>
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3].map((step) => {
+                      const isLost = step > attemptsRemaining;
+                      return (
+                        <span 
+                          key={step} 
+                          className={`w-2 h-2 rounded-full ${isLost ? 'bg-rose-500' : 'bg-emerald-500'}`}
+                          title={isLost ? 'Failed attempt' : 'Remaining attempt'}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
 
           {successMsg && (
             <div className="flex items-start gap-2.5 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-500 text-xs animate-in fade-in duration-200">
@@ -202,10 +279,11 @@ function LoginContent() {
                   inputMode="numeric"
                   required
                   autoFocus
+                  disabled={lockoutSeconds > 0}
                   value={phone}
                   onChange={handlePhoneChange}
                   placeholder="98765 43210"
-                  className="glass-input !pl-20 text-xs font-mono font-semibold tracking-wider py-2.5 rounded-xl w-full"
+                  className="glass-input !pl-20 text-xs font-mono font-semibold tracking-wider py-2.5 rounded-xl w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </div>
               <span className="text-[0.62rem] text-text-muted">
@@ -223,15 +301,17 @@ function LoginContent() {
                 <input
                   type={showPassword ? 'text' : 'password'}
                   required
+                  disabled={lockoutSeconds > 0}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="glass-input !pr-10 text-xs font-medium py-2.5 rounded-xl w-full"
+                  className="glass-input !pr-10 text-xs font-medium py-2.5 rounded-xl w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary p-1 rounded-md transition-colors cursor-pointer"
+                  disabled={lockoutSeconds > 0}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary p-1 rounded-md transition-colors cursor-pointer disabled:opacity-40"
                   title={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
@@ -242,12 +322,21 @@ function LoginContent() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={isSubmitting || phone.length < 10 || password.length < 4}
+              disabled={isSubmitting || lockoutSeconds > 0 || phone.length < 10 || password.length < 4}
               className={`btn-primary py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 mt-2 cursor-pointer shadow-lg transition-all ${
-                isSubmitting ? 'opacity-70 cursor-not-allowed' : 'active:scale-[0.98]'
+                lockoutSeconds > 0
+                  ? '!bg-rose-500/20 !border-rose-500/40 !text-rose-600 dark:!text-rose-300 !cursor-not-allowed shadow-none'
+                  : isSubmitting 
+                    ? 'opacity-70 cursor-not-allowed' 
+                    : 'active:scale-[0.98]'
               }`}
             >
-              {isSubmitting ? (
+              {lockoutSeconds > 0 ? (
+                <>
+                  <Clock size={15} className="animate-spin text-rose-500" />
+                  <span>Locked: Try again in {formatTimer(lockoutSeconds)}</span>
+                </>
+              ) : isSubmitting ? (
                 <>
                   <div className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
                   <span>Authenticating...</span>
@@ -265,7 +354,7 @@ function LoginContent() {
           <div className="p-3 rounded-2xl bg-blue-500/5 border border-blue-500/15 flex items-start gap-2 text-[0.68rem] text-text-muted">
             <Sparkles size={14} className="text-blue-400 shrink-0 mt-0.5" />
             <span>
-              <strong>Secure Access:</strong> Use your registered mobile number and password to access warehouse management.
+              <strong>Rate Limited Security:</strong> 3 consecutive failed login attempts will temporarily lock login for 5 minutes to prevent brute-force attacks.
             </span>
           </div>
 

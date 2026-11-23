@@ -37,7 +37,7 @@ export async function GET(req: NextRequest) {
         const docs = Array.from(seedNames).map((name) => ({
           name,
           phone: '',
-          branch: 'Delhi',
+          branch: 'Ranchi',
           isActive: true,
           notes: 'Warehouse Sales Representative'
         }));
@@ -68,7 +68,7 @@ export async function GET(req: NextRequest) {
       id: sp._id.toString(),
       name: sp.name,
       phone: sp.phone || '',
-      branch: sp.branch || 'Delhi',
+      branch: sp.branch || 'Ranchi',
       isActive: sp.isActive !== false,
       notes: sp.notes || '',
       createdAt: sp.createdAt,
@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
     await connectToDatabase();
     const body = await req.json();
 
-    const { name, phone = '', branch = 'Delhi', isActive = true, notes = '' } = body;
+    const { name, phone = '', branch = 'Ranchi', isActive = true, notes = '' } = body;
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return NextResponse.json(
@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
     const created = await SalesPersonModel.create({
       name: name.trim(),
       phone: phone?.trim() || '',
-      branch: branch?.trim() || 'Delhi',
+      branch: branch?.trim() || 'Ranchi',
       isActive: Boolean(isActive),
       notes: notes?.trim() || ''
     });

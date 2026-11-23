@@ -14,7 +14,7 @@ const SalesPersonSchema: Schema = new Schema(
   {
     name: { type: String, required: true, trim: true, index: true },
     phone: { type: String, default: '', trim: true },
-    branch: { type: String, default: 'Delhi' },
+    branch: { type: String, default: 'Ranchi' },
     isActive: { type: Boolean, default: true },
     notes: { type: String, default: '', trim: true }
   },

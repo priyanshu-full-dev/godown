@@ -77,7 +77,7 @@ export async function POST(req: Request) {
       employeeCode: employeeCode.trim().toUpperCase(),
       role,
       phone: phone?.trim() || '+91 98000 00000',
-      branch: branch || 'Delhi',
+      branch: branch || 'Ranchi',
       shift: shift || 'Morning (8AM - 4PM)',
       joiningDate: joiningDate || new Date().toISOString().split('T')[0]
     });
@@ -102,5 +102,66 @@ export async function POST(req: Request) {
       { success: false, error: message },
       { status: 500 }
     );
+  }
+}
+
+export async function DELETE(req: Request) {
+  try {
+    const { getAuthUser } = await import('@/lib/api-auth');
+    const { AttendanceModel } = await import('@/models/Attendance');
+    const authUser = await getAuthUser(req);
+
+    // Strictly restrict delete employee permission to Super Admin / Admin
+    if (!authUser || (authUser.role !== 'super_admin' && authUser.role !== 'admin')) {
+      return NextResponse.json(
+        { 
+          success: false, 
+          error: 'Forbidden. Only Super Admin has permission to delete employees.' 
+        }, 
+        { status: 403 }
+      );
+    }
+
+    const { searchParams } = new URL(req.url);
+    const id = searchParams.get('id');
+
+    if (!id) {
+      return NextResponse.json(
+        { success: false, error: 'Employee ID is required.' },
+        { status: 400 }
+      );
+    }
+
+    await connectToDatabase();
+    const employee = await EmployeeModel.findById(id) || 
+      await EmployeeModel.findOne({ employeeCode: id.toUpperCase() });
+
+    if (!employee) {
+      return NextResponse.json(
+        { success: false, error: 'Employee not found.' },
+        { status: 404 }
+      );
+    }
+
+    const employeeCode = employee.employeeCode;
+    const employeeMongoId = employee._id.toString();
+
+    await EmployeeModel.findByIdAndDelete(employee._id);
+    await AttendanceModel.deleteMany({
+      $or: [
+        { employeeId: employeeMongoId },
+        { employeeId: id },
+        { employeeCode: employeeCode }
+      ]
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: `Employee "${employee.name}" (${employeeCode}) deleted successfully.`
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Failed to delete employee';
+    console.error('Delete employee error:', error);
+    return NextResponse.json({ success: false, error: message }, { status: 500 });
   }
 }

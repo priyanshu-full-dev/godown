@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import ProductsView from '@/components/products/ProductsView';
 import { Product, CategoryItem } from '@/lib/data';
+import { ChallanRecord } from '../billing/BillingView';
 
 interface ProductsPageContainerProps {
   categoryName?: string;
@@ -11,17 +12,19 @@ interface ProductsPageContainerProps {
 export default function ProductsPageContainer({ categoryName }: ProductsPageContainerProps) {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [challans, setChallans] = useState<ChallanRecord[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Load products & categories from MongoDB Atlas API on mount
+  // Load products, categories & challans from MongoDB Atlas API on mount
   useEffect(() => {
     let isCancelled = false;
 
     async function loadData() {
       try {
-        const [prodRes, catRes] = await Promise.allSettled([
+        const [prodRes, catRes, challanRes] = await Promise.allSettled([
           fetch('/api/products'),
-          fetch('/api/categories')
+          fetch('/api/categories'),
+          fetch('/api/challans')
         ]);
 
         if (prodRes.status === 'fulfilled') {
@@ -37,8 +40,15 @@ export default function ProductsPageContainer({ categoryName }: ProductsPageCont
             setCategories(catData.data);
           }
         }
+
+        if (challanRes.status === 'fulfilled') {
+          const chData = await challanRes.value.json();
+          if (!isCancelled && chData.success && Array.isArray(chData.data)) {
+            setChallans(chData.data);
+          }
+        }
       } catch (err) {
-        console.error('Failed to load products/categories from MongoDB:', err);
+        console.error('Failed to load products/categories/challans from MongoDB:', err);
       } finally {
         if (!isCancelled) {
           setIsLoading(false);
@@ -84,6 +94,46 @@ export default function ProductsPageContainer({ categoryName }: ProductsPageCont
     } catch (err) {
       console.error('Failed to save category to MongoDB:', err);
       return { success: false, error: 'Network error while saving category' };
+    }
+  }, []);
+
+  const handleUpdateCategory = useCallback(async (updatedCategory: CategoryItem & { oldName?: string }) => {
+    setCategories(prev => prev.map(c => (c.name.toLowerCase() === (updatedCategory.oldName || updatedCategory.name).toLowerCase()) ? updatedCategory : c));
+    if (updatedCategory.oldName && updatedCategory.oldName !== updatedCategory.name) {
+      setProducts(prev => prev.map(p => p.category === updatedCategory.oldName ? { ...p, category: updatedCategory.name } : p));
+    }
+    try {
+      const res = await fetch('/api/categories', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updatedCategory)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to update category' };
+      }
+      return { success: true };
+    } catch (err) {
+      console.error('Failed to update category:', err);
+      return { success: false, error: 'Network error while updating category' };
+    }
+  }, []);
+
+  const handleDeleteCategory = useCallback(async (catName: string, id?: string) => {
+    setCategories(prev => prev.filter(c => c.name.toLowerCase() !== catName.toLowerCase()));
+    try {
+      const param = id ? `id=${id}` : `name=${encodeURIComponent(catName)}`;
+      const res = await fetch(`/api/categories?${param}`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        return { success: false, error: data.error || 'Failed to delete category' };
+      }
+      return { success: true };
+    } catch (err) {
+      console.error('Failed to delete category:', err);
+      return { success: false, error: 'Network error while deleting category' };
     }
   }, []);
 
@@ -160,8 +210,11 @@ export default function ProductsPageContainer({ categoryName }: ProductsPageCont
     <ProductsView 
       products={products}
       categories={categories}
+      challans={challans}
       initialCategory={categoryName}
       onAddCategory={handleAddCategory}
+      onUpdateCategory={handleUpdateCategory}
+      onDeleteCategory={handleDeleteCategory}
       onAddProduct={handleAddProduct}
       onUpdateProduct={handleUpdateProduct}
       onDeleteProduct={handleDeleteProduct}

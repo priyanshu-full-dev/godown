@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { ProductModel, IProduct } from '@/models/Product';
+import { getCurrentUserFromReq } from '@/lib/auth';
+import { logAuditNotification } from '@/lib/auditNotification';
 
 interface ProductResponse {
   id: string;
@@ -18,7 +20,7 @@ interface ProductResponse {
   minStock: number;
   unitPrice: number;
   description: string;
-  branch: 'Delhi' | 'Mumbai' | 'Bangalore';
+  branch: 'Ranchi' | 'Delhi' | 'Mumbai' | 'Bangalore';
 }
 
 export async function GET() {
@@ -48,7 +50,7 @@ export async function GET() {
         minStock: doc.minStock,
         unitPrice: doc.unitPrice,
         description: doc.description || '',
-        branch: (doc.branch as 'Delhi' | 'Mumbai' | 'Bangalore') || 'Delhi'
+        branch: (doc.branch as 'Ranchi' | 'Delhi' | 'Mumbai' | 'Bangalore') || 'Ranchi'
       };
     });
 
@@ -127,7 +129,29 @@ export async function POST(req: Request) {
       minStock: Number(minStock) || 10,
       unitPrice: Number(unitPrice) || 0,
       description: description?.trim() || '',
-      branch: branch || 'Delhi'
+      branch: branch || 'Ranchi'
+    });
+
+    // Log audit notification for Super Admin
+    const currentUser = await getCurrentUserFromReq(req);
+    await logAuditNotification({
+      type: 'product_create',
+      title: 'Product Added',
+      description: `${currentUser?.name || 'A user'} added product "${created.name}" (${created.code}) • ${created.stock} ${created.unit || 'Units'}`,
+      actor: {
+        id: currentUser?.userId,
+        name: currentUser?.name || 'Staff User',
+        phone: currentUser?.phone,
+        role: currentUser?.role || 'staff'
+      },
+      payload: {
+        productId: created._id.toString(),
+        name: created.name,
+        code: created.code,
+        category: created.category,
+        stock: created.stock,
+        unit: created.unit
+      }
     });
 
     return NextResponse.json({
@@ -263,7 +287,7 @@ export async function PUT(req: Request) {
         minStock: updated.minStock,
         unitPrice: updated.unitPrice,
         description: updated.description || '',
-        branch: updated.branch || 'Delhi'
+        branch: updated.branch || 'Ranchi'
       }
     });
   } catch (error: unknown) {
@@ -298,6 +322,40 @@ export async function DELETE(req: Request) {
         { status: 404 }
       );
     }
+
+    // Log audit notification for Super Admin with full product backup for instant undo
+    const currentUser = await getCurrentUserFromReq(req);
+    await logAuditNotification({
+      type: 'product_delete',
+      title: 'Product Deleted',
+      description: `${currentUser?.name || 'A user'} deleted product "${deleted.name}" (${deleted.code}) • ${deleted.stock} ${deleted.unit || 'Units'}`,
+      actor: {
+        id: currentUser?.userId,
+        name: currentUser?.name || 'Staff User',
+        phone: currentUser?.phone,
+        role: currentUser?.role || 'staff'
+      },
+      payload: {
+        productId: deleted._id.toString(),
+        product: {
+          name: deleted.name,
+          code: deleted.code,
+          category: deleted.category,
+          thickness: deleted.thickness,
+          size: deleted.size,
+          sizes: deleted.sizes,
+          sizeStocks: deleted.sizeStocks,
+          colorSizeStocks: deleted.colorSizeStocks,
+          colors: deleted.colors,
+          stock: deleted.stock,
+          unit: deleted.unit,
+          minStock: deleted.minStock,
+          unitPrice: deleted.unitPrice,
+          description: deleted.description,
+          branch: deleted.branch
+        }
+      }
+    });
 
     return NextResponse.json({ success: true, message: 'Product deleted successfully' });
   } catch (error: unknown) {

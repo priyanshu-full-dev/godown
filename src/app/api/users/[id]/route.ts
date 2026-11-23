@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { UserModel, IUser, UserRole, ALL_MENU_IDS } from '@/models/User';
-import { normalizePhone, hashPassword } from '@/lib/auth';
+import { normalizePhone, hashPassword, signToken, setAuthCookie } from '@/lib/auth';
+import { getAuthUser } from '@/lib/api-auth';
 
 export async function GET(
   req: NextRequest,
@@ -23,11 +24,15 @@ export async function GET(
         name: user.name,
         phone: user.phone,
         role: user.role,
-        branch: user.branch || 'Delhi',
+        branch: user.branch || 'Ranchi',
         isActive: user.isActive !== false,
         allowedMenus: Array.isArray(user.allowedMenus) && user.allowedMenus.length > 0 
-          ? user.allowedMenus 
-          : (user.role === 'admin' ? [...ALL_MENU_IDS] : ['billing', 'parties', 'products']),
+          ? (user.role === 'staff' ? user.allowedMenus.filter((m: string) => m !== 'overview') : user.allowedMenus)
+          : ((user.role === 'super_admin' || user.role === 'admin') 
+              ? [...ALL_MENU_IDS] 
+              : (user.role === 'manager'
+                  ? ['overview', 'billing', 'stock-intake', 'daily-expense', 'parties', 'sales-persons', 'products', 'attendance']
+                  : ['billing', 'parties', 'products'])),
         createdAt: user.createdAt,
         updatedAt: user.updatedAt
       }
@@ -44,6 +49,7 @@ export async function PUT(
 ) {
   try {
     await connectToDatabase();
+    const authUser = await getAuthUser(req);
     const { id } = await params;
     const body = await req.json();
 
@@ -78,23 +84,37 @@ export async function PUT(
       user.phone = cleanPhone;
     }
 
-    if (role && ['admin', 'manager', 'staff'].includes(role)) {
+    if (role && ['super_admin', 'admin', 'manager', 'staff'].includes(role)) {
       user.role = role as UserRole;
     }
 
-    if (branch && typeof branch === 'string') {
+    if (branch && typeof branch === 'string' && branch.trim() !== (user.branch || 'Ranchi')) {
+      if (authUser?.role !== 'super_admin') {
+        return NextResponse.json(
+          { success: false, error: 'Only Super Admin has permission to change warehouse branch.' },
+          { status: 403 }
+        );
+      }
       user.branch = branch.trim();
     }
 
     if (typeof isActive === 'boolean') {
       user.isActive = isActive;
+      if (!isActive) {
+        user.currentRefreshTokenHash = undefined;
+        user.tokenVersion = (user.tokenVersion || 0) + 1;
+      }
     }
 
     if (Array.isArray(allowedMenus)) {
-      user.allowedMenus = allowedMenus.filter((m: string) => ALL_MENU_IDS.includes(m as typeof ALL_MENU_IDS[number]));
+      let filtered = allowedMenus.filter((m: string) => ALL_MENU_IDS.includes(m as typeof ALL_MENU_IDS[number]));
+      if (user.role === 'staff') {
+        filtered = filtered.filter((m: string) => m !== 'overview');
+      }
+      user.allowedMenus = filtered;
     }
 
-    // If new password provided, hash and update
+    // If new password provided, hash and update (and revoke old sessions)
     if (password && typeof password === 'string' && password.trim().length > 0) {
       if (password.length < 4) {
         return NextResponse.json(
@@ -103,11 +123,13 @@ export async function PUT(
         );
       }
       user.password = await hashPassword(password);
+      user.currentRefreshTokenHash = undefined;
+      user.tokenVersion = (user.tokenVersion || 0) + 1;
     }
 
     await user.save();
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       message: 'User updated successfully.',
       data: {
@@ -121,6 +143,26 @@ export async function PUT(
         updatedAt: user.updatedAt
       }
     });
+
+    // If the user updating is updating their own account, immediately update their auth cookie while preserving remaining 8-hour window
+    if (authUser && authUser.userId === user._id.toString()) {
+      if (authUser.exp) {
+        const remainingSeconds = authUser.exp - Math.floor(Date.now() / 1000);
+        if (remainingSeconds > 0) {
+          const newToken = await signToken({
+            userId: user._id.toString(),
+            phone: user.phone,
+            name: user.name,
+            role: user.role,
+            branch: user.branch || 'Ranchi',
+            allowedMenus: user.allowedMenus
+          }, authUser.exp);
+          setAuthCookie(response, newToken, req, remainingSeconds);
+        }
+      }
+    }
+
+    return response;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Database error';
     return NextResponse.json({ success: false, error: message }, { status: 500 });

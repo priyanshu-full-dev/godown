@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { ChallanModel, IChallan } from '@/models/Challan';
+import { getCurrentUserFromReq } from '@/lib/auth';
+import { logAuditNotification } from '@/lib/auditNotification';
 
 export async function GET(
   req: NextRequest,
@@ -36,7 +38,7 @@ export async function GET(
         totalAmount: doc.totalAmount || 0,
         notes: doc.notes || '',
         status: doc.status || 'issued',
-        branch: doc.branch || 'Delhi',
+        branch: doc.branch || 'Ranchi',
         createdAt: doc.createdAt
       }
     });
@@ -58,6 +60,24 @@ export async function DELETE(
     if (!deleted) {
       return NextResponse.json({ success: false, error: 'Challan not found' }, { status: 404 });
     }
+
+    // Log audit notification for Super Admin
+    const currentUser = await getCurrentUserFromReq(req);
+    await logAuditNotification({
+      type: 'challan_delete',
+      title: 'Challan Deleted',
+      description: `${currentUser?.name || 'A user'} deleted Challan #${deleted.challanNo} (${deleted.partyName})`,
+      actor: {
+        id: currentUser?.userId,
+        name: currentUser?.name || 'Staff User',
+        phone: currentUser?.phone,
+        role: currentUser?.role || 'staff'
+      },
+      payload: {
+        challanId: deleted._id.toString(),
+        challan: deleted
+      }
+    });
 
     return NextResponse.json({
       success: true,

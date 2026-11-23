@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *, .dark, .dark *));
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *, [data-theme='violet'], [data-theme='violet'] *, .dark, .dark *));
 
-:root {
+/* 1. Theme: Midnight Dark (Default) */
+:root, html[data-theme='dark'] {
   --bg-primary: #0a0d14;
   --bg-secondary: #111827;
   --bg-tertiary: #1e293b;
@@ -19,6 +20,7 @@
   --text-muted: #64748b;
 }
 
+/* 2. Theme: Classic Light */
 html[data-theme='light'] {
   --bg-primary: #f8fafc;
   --bg-secondary: #ffffff;
@@ -34,6 +36,42 @@ html[data-theme='light'] {
   --text-primary: #0f172a;
   --text-secondary: #475569;
   --text-muted: #64748b;
+}
+
+/* 3. Theme: Emerald Sage (Mint Light) */
+html[data-theme='emerald'] {
+  --bg-primary: #f4f8f5;
+  --bg-secondary: #ffffff;
+  --bg-tertiary: #e9f3ec;
+  --bg-control: #f4f8f5;
+  
+  --glass-bg: #ffffff;
+  --glass-bg-hover: #e9f3ec;
+  --glass-bg-active: #d6e8dc;
+  --glass-border: #d6e8dc;
+  --glass-border-hover: #b9d8c3;
+
+  --text-primary: #0f291e;
+  --text-secondary: #2d6a4f;
+  --text-muted: #52796f;
+}
+
+/* 4. Theme: Royal Violet (Deep Purple Dark) */
+html[data-theme='violet'] {
+  --bg-primary: #0c0919;
+  --bg-secondary: #15102a;
+  --bg-tertiary: #221a42;
+  --bg-control: #1a1336;
+  
+  --glass-bg: #15102a;
+  --glass-bg-hover: #221a42;
+  --glass-bg-active: #32255e;
+  --glass-border: rgba(168, 85, 247, 0.18);
+  --glass-border-hover: rgba(168, 85, 247, 0.32);
+
+  --text-primary: #faf5ff;
+  --text-secondary: #d8b4fe;
+  --text-muted: #a855f7;
 }
 
 @theme {
@@ -91,6 +129,18 @@ html[data-theme='light'] .glass-panel {
   box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
 }
 
+html[data-theme='emerald'] .glass-panel {
+  background: #ffffff;
+  border-color: #d6e8dc;
+  box-shadow: 0 1px 3px 0 rgba(5, 150, 105, 0.05);
+}
+
+html[data-theme='violet'] .glass-panel {
+  background: #15102a;
+  border-color: rgba(168, 85, 247, 0.18);
+  box-shadow: 0 2px 8px 0 rgba(12, 9, 25, 0.5);
+}
+
 .glass-input {
   background: rgba(0, 0, 0, 0.25);
   border: 1px solid var(--color-glass-border);
@@ -109,8 +159,28 @@ html[data-theme='light'] .glass-input {
   color: #0f172a;
 }
 
+html[data-theme='emerald'] .glass-input {
+  background: #ffffff;
+  border-color: #d6e8dc;
+  color: #0f291e;
+}
+
+html[data-theme='violet'] .glass-input {
+  background: rgba(12, 9, 25, 0.5);
+  border-color: rgba(168, 85, 247, 0.25);
+  color: #faf5ff;
+}
+
 .glass-input:focus {
   border-color: #3b82f6;
+}
+
+html[data-theme='emerald'] .glass-input:focus {
+  border-color: #059669;
+}
+
+html[data-theme='violet'] .glass-input:focus {
+  border-color: #a855f7;
 }
 
 .glass-button {
@@ -142,6 +212,29 @@ html[data-theme='light'] .glass-button {
 html[data-theme='light'] .glass-button:hover {
   background: #f1f5f9;
   color: #0f172a;
+}
+
+html[data-theme='emerald'] .glass-button {
+  background: #ffffff;
+  border-color: #d6e8dc;
+  color: #0f291e;
+  box-shadow: 0 1px 2px 0 rgba(5, 150, 105, 0.04);
+}
+
+html[data-theme='emerald'] .glass-button:hover {
+  background: #e9f3ec;
+  color: #064e3b;
+}
+
+html[data-theme='violet'] .glass-button {
+  background: #221a42;
+  border-color: rgba(168, 85, 247, 0.22);
+  color: #faf5ff;
+}
+
+html[data-theme='violet'] .glass-button:hover {
+  background: #2d2258;
+  color: #ffffff;
 }
 
 .glass-button.active {

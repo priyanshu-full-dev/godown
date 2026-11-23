@@ -5,7 +5,7 @@ export interface IEmployee extends Document {
   employeeCode: string;
   role: 'Warehouse Manager' | 'Forklift Operator' | 'Inventory Supervisor' | 'Loading Staff' | 'Quality Inspector' | 'Security';
   phone: string;
-  branch: 'Delhi' | 'Mumbai' | 'Bangalore';
+  branch: 'Ranchi' | 'Delhi' | 'Mumbai' | 'Bangalore';
   shift: 'Morning (8AM - 4PM)' | 'Evening (2PM - 10PM)' | 'Night (10PM - 6AM)';
   joiningDate: string;
   createdAt?: Date;
@@ -24,8 +24,8 @@ const EmployeeSchema: Schema = new Schema(
     phone: { type: String, default: '+91 98000 00000', trim: true },
     branch: { 
       type: String, 
-      default: 'Delhi',
-      enum: ['Delhi', 'Mumbai', 'Bangalore']
+      default: 'Ranchi',
+      enum: ['Ranchi', 'Delhi', 'Mumbai', 'Bangalore']
     },
     shift: { 
       type: String, 

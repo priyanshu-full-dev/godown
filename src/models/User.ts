@@ -1,8 +1,8 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 
-export type UserRole = 'admin' | 'manager' | 'staff';
+export type UserRole = 'super_admin' | 'admin' | 'manager' | 'staff';
 
-export const ALL_MENU_IDS = ['billing', 'parties', 'sales-persons', 'products', 'attendance', 'users'] as const;
+export const ALL_MENU_IDS = ['overview', 'billing', 'stock-intake', 'daily-expense', 'parties', 'sales-persons', 'products', 'attendance', 'users'] as const;
 export type MenuId = typeof ALL_MENU_IDS[number];
 
 export interface IUser extends Document {
@@ -13,6 +13,9 @@ export interface IUser extends Document {
   branch: string;
   isActive: boolean;
   allowedMenus: string[];
+  menuOrder?: string[];
+  tokenVersion?: number;
+  currentRefreshTokenHash?: string;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -37,12 +40,12 @@ const UserSchema: Schema = new Schema(
     },
     role: { 
       type: String, 
-      enum: ['admin', 'manager', 'staff'], 
+      enum: ['super_admin', 'admin', 'manager', 'staff'], 
       default: 'admin' 
     },
     branch: { 
       type: String, 
-      default: 'Delhi' 
+      default: 'Ranchi' 
     },
     isActive: { 
       type: Boolean, 
@@ -50,7 +53,19 @@ const UserSchema: Schema = new Schema(
     },
     allowedMenus: {
       type: [String],
-      default: ['billing', 'parties', 'sales-persons', 'products', 'attendance', 'users']
+      default: ['billing', 'parties', 'products']
+    },
+    menuOrder: {
+      type: [String],
+      default: []
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0
+    },
+    currentRefreshTokenHash: {
+      type: String,
+      default: null
     }
   },
   {

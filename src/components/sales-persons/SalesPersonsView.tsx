@@ -127,7 +127,7 @@ export default function SalesPersonsView({
   // Form Fields
   const [formName, setFormName] = useState('');
   const [formPhone, setFormPhone] = useState('');
-  const [formBranch, setFormBranch] = useState('Delhi');
+  const [formBranch, setFormBranch] = useState('Ranchi');
   const [formIsActive, setFormIsActive] = useState(true);
   const [formNotes, setFormNotes] = useState('');
 
@@ -145,7 +145,7 @@ export default function SalesPersonsView({
     setEditingItem(null);
     setFormName('');
     setFormPhone('');
-    setFormBranch('Delhi');
+    setFormBranch('Ranchi');
     setFormIsActive(true);
     setFormNotes('');
     setFormError(null);
@@ -156,7 +156,7 @@ export default function SalesPersonsView({
     setEditingItem(sp);
     setFormName(sp.name);
     setFormPhone(sp.phone || '');
-    setFormBranch(sp.branch || 'Delhi');
+    setFormBranch(sp.branch || 'Ranchi');
     setFormIsActive(sp.isActive !== false);
     setFormNotes(sp.notes || '');
     setFormError(null);
@@ -177,7 +177,7 @@ export default function SalesPersonsView({
       const payload = {
         name: formName.trim(),
         phone: formPhone.trim(),
-        branch: formBranch.trim() || 'Delhi',
+        branch: formBranch.trim() || 'Ranchi',
         isActive: formIsActive,
         notes: formNotes.trim()
       };
@@ -470,7 +470,7 @@ export default function SalesPersonsView({
                   type="text"
                   value={formBranch}
                   onChange={(e) => setFormBranch(e.target.value)}
-                  placeholder="Delhi"
+                  placeholder="Ranchi"
                   className="glass-input text-xs py-2 rounded-xl"
                 />
               </div>
@@ -599,7 +599,7 @@ export default function SalesPersonsView({
                 Warehouse Inventory & Dispatches Management
               </p>
               <p className="text-[0.68rem] text-slate-500">
-                Delhi Hub • Ph: +91 9876543210
+                Ranchi Hub • Ph: +91 9876543210
               </p>
             </div>
 
@@ -626,7 +626,7 @@ export default function SalesPersonsView({
                 {selectedSalesPerson.name}
               </span>
               <span className="text-[0.72rem] text-slate-600 font-medium">
-                Branch: {selectedSalesPerson.branch || 'Delhi'} {selectedSalesPerson.phone ? `• Ph: ${selectedSalesPerson.phone}` : ''}
+                Branch: {selectedSalesPerson.branch || 'Ranchi'} {selectedSalesPerson.phone ? `• Ph: ${selectedSalesPerson.phone}` : ''}
               </span>
             </div>
 
@@ -809,7 +809,7 @@ export default function SalesPersonsView({
                   </span>
                 </div>
                 <span className="text-[0.68rem] text-text-muted truncate">
-                  Branch: {selectedSalesPerson.branch || 'Delhi'} {selectedSalesPerson.phone ? `• ${selectedSalesPerson.phone}` : ''}
+                  Branch: {selectedSalesPerson.branch || 'Ranchi'} {selectedSalesPerson.phone ? `• ${selectedSalesPerson.phone}` : ''}
                 </span>
               </div>
             </div>
@@ -1367,7 +1367,7 @@ export default function SalesPersonsView({
                         </div>
                         <div className="flex items-center gap-1.5 text-[0.72rem] text-text-muted mt-0.5">
                           <Building2 size={12} className="shrink-0" />
-                          <span>{sp.branch || 'Delhi Hub'}</span>
+                          <span>{sp.branch || 'Ranchi Hub'}</span>
                           <span>•</span>
                           {sp.isActive !== false ? (
                             <span className="text-emerald-500 font-semibold flex items-center gap-1">
@@ -1546,7 +1546,7 @@ export default function SalesPersonsView({
                         <td className="py-3.5 px-4 text-text-secondary">
                           <div className="flex items-center gap-1.5">
                             <Building2 size={12} className="text-text-muted shrink-0" />
-                            <span>{sp.branch || 'Delhi'}</span>
+                            <span>{sp.branch || 'Ranchi'}</span>
                           </div>
                         </td>
 

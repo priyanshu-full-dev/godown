@@ -10,7 +10,9 @@ import {
   CheckCircle2, 
   XCircle, 
   AlertCircle, 
+  AlertTriangle,
   Edit3, 
+  Trash2,
   X
 } from 'lucide-react';
 import { 
@@ -18,6 +20,7 @@ import {
   AttendanceRecord, 
   AttendanceStatus 
 } from '../../lib/data';
+import { useAuth } from '@/context/AuthContext';
 
 interface EmployeeDetailViewProps {
   employee: Employee;
@@ -25,6 +28,8 @@ interface EmployeeDetailViewProps {
   onBack: () => void;
   onUpdateAttendance: (record: AttendanceRecord) => void;
   onRecordAttendance: (record: Omit<AttendanceRecord, 'id'>) => void;
+  onDeleteEmployee?: (employeeId: string) => Promise<{ success: boolean; error?: string } | boolean>;
+  isSuperAdmin?: boolean;
 }
 
 export default function EmployeeDetailView({
@@ -32,8 +37,20 @@ export default function EmployeeDetailView({
   attendanceRecords,
   onBack,
   onUpdateAttendance,
-  onRecordAttendance
+  onRecordAttendance,
+  onDeleteEmployee,
+  isSuperAdmin: propIsSuperAdmin
 }: EmployeeDetailViewProps) {
+  const { user } = useAuth();
+  const isSuperAdmin = propIsSuperAdmin || user?.role === 'super_admin' || user?.role === 'admin';
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  const showToast = (message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
+  };
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
   
   // Modal for marking attendance / editing timing
@@ -140,6 +157,41 @@ export default function EmployeeDetailView({
     setIsMarkModalOpen(false);
   };
 
+  const handleDeleteEmployeeInDetail = () => {
+    if (!isSuperAdmin) {
+      showToast('Only Super Admin is authorized to delete employees.', 'error');
+      return;
+    }
+    setShowDeleteConfirm(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!isSuperAdmin) {
+      showToast('Only Super Admin is authorized to delete employees.', 'error');
+      return;
+    }
+    setIsDeleting(true);
+    try {
+      if (onDeleteEmployee) {
+        const result = await onDeleteEmployee(employee.id);
+        if (typeof result === 'object' && result?.success === false) {
+          showToast(result.error || 'Failed to delete employee.', 'error');
+          setIsDeleting(false);
+          return;
+        }
+        showToast(`Employee "${employee.name}" (${employee.employeeCode}) was deleted successfully.`, 'success');
+        setShowDeleteConfirm(false);
+        setTimeout(() => {
+          onBack();
+        }, 600);
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to delete employee.';
+      showToast(msg, 'error');
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div className="w-full max-w-6xl mx-auto flex flex-col gap-3.5 lg:gap-4 animate-[fadeIn_0.25s_ease-out] pb-6 lg:pb-0">
       {/* Top Header / Back Nav */}
@@ -158,6 +210,18 @@ export default function EmployeeDetailView({
         </span>
 
         <div className="flex items-center gap-2">
+          {isSuperAdmin && (
+            <button
+              onClick={handleDeleteEmployeeInDetail}
+              disabled={isDeleting}
+              className="py-1.5 px-3 rounded-xl font-semibold text-xs text-rose-400 hover:text-white bg-rose-500/10 hover:bg-rose-600 border border-rose-500/30 flex items-center gap-1.5 cursor-pointer transition-all shadow-xs"
+              title="Delete Employee"
+            >
+              <Trash2 size={13} />
+              <span>Delete Employee</span>
+            </button>
+          )}
+
           <button
             onClick={() => {
               setMarkDate(todayStr);
@@ -255,6 +319,18 @@ export default function EmployeeDetailView({
               <Edit3 size={13} />
               <span>Edit Timing</span>
             </button>
+
+            {isSuperAdmin && (
+              <button
+                onClick={handleDeleteEmployeeInDetail}
+                disabled={isDeleting}
+                className="col-span-2 py-2 px-3 flex items-center justify-center gap-1.5 rounded-xl font-medium text-xs text-rose-400 hover:text-white bg-rose-500/10 hover:bg-rose-600 border border-rose-500/30 cursor-pointer transition-all shadow-xs"
+                title="Permanently Delete Employee (Super Admin Only)"
+              >
+                <Trash2 size={13} />
+                <span>Delete Employee</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -503,6 +579,76 @@ export default function EmployeeDetailView({
               </div>
             </form>
           </div>
+        </div>
+      )}
+
+      {/* Custom Delete Confirmation Modal */}
+      {showDeleteConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4 animate-[fadeIn_0.15s_ease-out]">
+          <div className="glass-panel w-full max-w-md p-6 flex flex-col gap-4 border border-rose-500/30 bg-bg-secondary shadow-2xl relative rounded-2xl">
+            <div className="flex items-start gap-3.5">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-400 shrink-0">
+                <AlertTriangle size={22} />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-base font-bold text-text-primary">Delete Employee</h3>
+                <p className="text-xs text-text-muted mt-1 leading-relaxed">
+                  Are you sure you want to permanently delete employee <strong className="text-text-primary">&ldquo;{employee.name}&rdquo; ({employee.employeeCode})</strong>? This action cannot be undone and will permanently remove their profile and all attendance records.
+                </p>
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-bg-tertiary/70 border border-glass-border flex items-center justify-between">
+              <div>
+                <p className="text-sm font-semibold text-text-primary">{employee.name}</p>
+                <p className="text-xs text-text-muted font-mono">{employee.employeeCode} &bull; {employee.role}</p>
+              </div>
+              <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                Permanent Delete
+              </span>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-glass-border">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(false)}
+                disabled={isDeleting}
+                className="glass-button px-4 py-2 text-xs font-medium text-text-muted hover:text-text-primary rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={isDeleting}
+                className="px-4 py-2 text-xs font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 text-white flex items-center gap-2 cursor-pointer shadow-lg shadow-rose-900/30 transition-all disabled:opacity-50"
+              >
+                {isDeleting ? (
+                  <>
+                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={14} />
+                    <span>Delete Employee</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Toaster Notification */}
+      {toast && (
+        <div className={`fixed top-6 right-6 z-50 px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5 text-sm font-medium border backdrop-blur-md transition-all animate-in fade-in slide-in-from-top-3 ${
+          toast.type === 'success' 
+            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' 
+            : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+        }`}>
+          {toast.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+          <span>{toast.message}</span>
         </div>
       )}
     </div>

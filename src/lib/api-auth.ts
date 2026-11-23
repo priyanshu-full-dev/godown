@@ -27,7 +27,12 @@ export async function getAuthUser(req: NextRequest | Request): Promise<TokenPayl
     return null;
   }
 
-  return verifyToken(token);
+  const verified = await verifyToken(token);
+  if (!verified || verified.tokenType === 'refresh') {
+    return null;
+  }
+
+  return verified;
 }
 
 // Quick guard for API route handlers
