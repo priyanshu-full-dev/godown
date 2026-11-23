@@ -75,9 +75,10 @@ export async function POST(req: NextRequest) {
     const incomingHash = await hashToken(refreshToken);
     if (user.currentRefreshTokenHash && user.currentRefreshTokenHash !== incomingHash) {
       // Replay / Theft detected: Invalidate all sessions immediately!
-      user.tokenVersion = (user.tokenVersion || 0) + 1;
-      user.currentRefreshTokenHash = undefined;
-      await user.save();
+      await UserModel.findByIdAndUpdate(user._id, {
+        $inc: { tokenVersion: 1 },
+        $unset: { currentRefreshTokenHash: 1 }
+      });
 
       console.warn(`[Security Alert] Refresh token reuse detected for user ${user.phone}. All sessions terminated.`);
       const response = NextResponse.json(
@@ -121,8 +122,10 @@ export async function POST(req: NextRequest) {
     });
 
     // 7. Store new refresh token hash in MongoDB
-    user.currentRefreshTokenHash = await hashToken(newRefreshToken);
-    await user.save();
+    const newRefreshTokenHash = await hashToken(newRefreshToken);
+    await UserModel.findByIdAndUpdate(user._id, {
+      $set: { currentRefreshTokenHash: newRefreshTokenHash }
+    });
 
     const response = NextResponse.json({
       success: true,

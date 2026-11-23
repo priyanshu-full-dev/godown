@@ -110,8 +110,10 @@ export async function POST(req: NextRequest) {
           tokenVersion: 0
         });
 
-        newAdmin.currentRefreshTokenHash = await hashToken(refreshToken);
-        await newAdmin.save();
+        const refreshTokenHash = await hashToken(refreshToken);
+        await UserModel.findByIdAndUpdate(newAdmin._id, {
+          $set: { currentRefreshTokenHash: refreshTokenHash }
+        });
 
         const response = NextResponse.json({
           success: true,
@@ -238,8 +240,10 @@ export async function POST(req: NextRequest) {
       tokenVersion: user.tokenVersion || 0
     });
 
-    user.currentRefreshTokenHash = await hashToken(refreshToken);
-    await user.save();
+    const refreshTokenHash = await hashToken(refreshToken);
+    await UserModel.findByIdAndUpdate(user._id, {
+      $set: { currentRefreshTokenHash: refreshTokenHash }
+    });
 
     const response = NextResponse.json({
       success: true,
