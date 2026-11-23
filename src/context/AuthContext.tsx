@@ -33,7 +33,19 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('godown_user');
+        if (stored) {
+          return JSON.parse(stored);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return null;
+  });
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const isRefreshingRef = useRef<boolean>(false);
   const refreshPromiseRef = useRef<Promise<boolean> | null>(null);
@@ -96,7 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       localStorage.removeItem('godown_user');
       if (res.status === 401 && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-        window.location.href = `/login?from=${encodeURIComponent(window.location.pathname)}`;
+        window.location.replace(`/login?from=${encodeURIComponent(window.location.pathname)}`);
       }
     } catch (err) {
       console.error('Failed to load session user:', err);
@@ -218,7 +230,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setUser(null);
       localStorage.removeItem('godown_user');
-      window.location.href = '/login';
+      if (typeof document !== 'undefined') {
+        document.cookie = 'auth_token=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+        document.cookie = 'refresh_token=; path=/; max-age=0; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+      }
+      window.location.replace('/login?logout=1');
     }
   };
 

@@ -66,20 +66,21 @@ export default function OverviewContainer() {
   } | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
+  const isAuthorized = !isAuthLoading && Boolean(user && (user.role === 'admin' || user.role === 'manager' || user.role === 'super_admin'));
+
   // Restrict Overview strictly to Admin and Manager (and Super Admin)
   useEffect(() => {
-    if (!isAuthLoading && user && user.role !== 'admin' && user.role !== 'manager' && user.role !== 'super_admin') {
+    if (!isAuthLoading && user && !isAuthorized) {
       router.replace('/billing');
     }
-  }, [user, isAuthLoading, router]);
+  }, [user, isAuthLoading, isAuthorized, router]);
 
   useEffect(() => {
-    if (!isAuthLoading && user && user.role !== 'admin' && user.role !== 'manager' && user.role !== 'super_admin') {
-      return;
-    }
+    if (!isAuthorized) return;
     let isCancelled = false;
 
     async function loadData() {
+      setIsLoading(true);
       try {
         const [prodRes, chRes, expRes, intakeRes] = await Promise.allSettled([
           fetch('/api/products'),
@@ -138,21 +139,21 @@ export default function OverviewContainer() {
     return () => {
       isCancelled = true;
     };
-  }, [user, isAuthLoading]);
+  }, [isAuthorized]);
 
-  if (!isAuthLoading && user && user.role !== 'admin' && user.role !== 'manager' && user.role !== 'super_admin') {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[350px] gap-3 text-text-muted">
-        <span className="text-xs font-medium">Access Restricted. Overview is only accessible to Admin and Manager.</span>
-      </div>
-    );
-  }
-
-  if (isLoading && products.length === 0 && challans.length === 0) {
+  if (isAuthLoading || (isLoading && isAuthorized)) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[350px] gap-3 text-text-muted">
         <div className="w-8 h-8 rounded-full border-2 border-blue-500 border-t-transparent animate-spin" />
         <span className="text-xs font-medium">Loading warehouse overview...</span>
+      </div>
+    );
+  }
+
+  if (!isAuthorized) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[350px] gap-3 text-text-muted">
+        <span className="text-xs font-medium">Access Restricted. Overview is only accessible to Admin and Manager.</span>
       </div>
     );
   }

@@ -53,7 +53,11 @@ export async function signAccessToken(
     .setIssuedAt();
 
   if (typeof expiresIn === 'number') {
-    jwt.setExpirationTime(expiresIn);
+    if (expiresIn < 1_000_000_000) {
+      jwt.setExpirationTime(Math.floor(Date.now() / 1000) + expiresIn);
+    } else {
+      jwt.setExpirationTime(expiresIn);
+    }
   } else {
     jwt.setExpirationTime(expiresIn);
   }
@@ -75,7 +79,11 @@ export async function signRefreshToken(
     .setIssuedAt();
 
   if (typeof expiresIn === 'number') {
-    jwt.setExpirationTime(expiresIn);
+    if (expiresIn < 1_000_000_000) {
+      jwt.setExpirationTime(Math.floor(Date.now() / 1000) + expiresIn);
+    } else {
+      jwt.setExpirationTime(expiresIn);
+    }
   } else {
     jwt.setExpirationTime(expiresIn);
   }
@@ -186,6 +194,13 @@ export function setAuthCookie(
 export function clearAuthCookies(res: NextResponse, req?: Request): void {
   const isSecure = resolveIsSecure(req);
 
+  try {
+    res.cookies.delete(AUTH_COOKIE_NAME);
+    res.cookies.delete(REFRESH_COOKIE_NAME);
+  } catch {
+    // Fallback if res.cookies.delete is not supported
+  }
+
   res.cookies.set({
     name: AUTH_COOKIE_NAME,
     value: '',
@@ -194,6 +209,7 @@ export function clearAuthCookies(res: NextResponse, req?: Request): void {
     sameSite: 'lax',
     path: '/',
     maxAge: 0,
+    expires: new Date(0),
   });
 
   res.cookies.set({
@@ -204,6 +220,7 @@ export function clearAuthCookies(res: NextResponse, req?: Request): void {
     sameSite: 'lax',
     path: '/',
     maxAge: 0,
+    expires: new Date(0),
   });
 }
 

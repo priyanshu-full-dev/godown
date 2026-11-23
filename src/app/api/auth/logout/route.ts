@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { clearAuthCookies, getCurrentUserFromReq } from '@/lib/auth';
+import { clearAuthCookies, getCurrentUserFromReq, getRefreshTokenFromReq, verifyToken } from '@/lib/auth';
 import { connectToDatabase } from '@/lib/mongodb';
 import { UserModel } from '@/models/User';
 
@@ -7,9 +7,19 @@ export async function POST(req: Request) {
   try {
     await connectToDatabase();
     const currentUser = await getCurrentUserFromReq(req);
-    if (currentUser?.userId) {
+    let userId = currentUser?.userId;
+    if (!userId) {
+      const refreshToken = getRefreshTokenFromReq(req);
+      if (refreshToken) {
+        const verifiedRefresh = await verifyToken(refreshToken);
+        if (verifiedRefresh?.userId) {
+          userId = verifiedRefresh.userId;
+        }
+      }
+    }
+    if (userId) {
       // Invalidate current refresh token and increment session version
-      await UserModel.findByIdAndUpdate(currentUser.userId, {
+      await UserModel.findByIdAndUpdate(userId, {
         $set: { currentRefreshTokenHash: null },
         $inc: { tokenVersion: 1 }
       });

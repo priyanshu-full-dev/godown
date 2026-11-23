@@ -62,9 +62,24 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 5. If user is logged in and visits /login or /register, redirect to dashboard
-  if (isPublicPage && isAuthenticated) {
-    return NextResponse.redirect(new URL('/overview', request.url));
+  // 5. If user has active valid access token and visits /login, redirect to /overview (unless explicit logout)
+  if (isPublicPage) {
+    const isExplicitLogout = request.nextUrl.searchParams.has('logout');
+    if (isExplicitLogout) {
+      // Clear cookies immediately on the /login response
+      const loginRes = NextResponse.next();
+      try {
+        loginRes.cookies.delete(AUTH_COOKIE_NAME);
+        loginRes.cookies.delete(REFRESH_COOKIE_NAME);
+      } catch {
+        // Fallback
+      }
+      return loginRes;
+    }
+    if (isValidToken) {
+      return NextResponse.redirect(new URL('/overview', request.url));
+    }
+    return NextResponse.next();
   }
 
   // 6. If user is NOT logged in and visits protected page, redirect to /login
