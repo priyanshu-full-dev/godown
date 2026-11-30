@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { 
   Package, 
@@ -402,9 +403,21 @@ export default function AppLayout({
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[260px_1fr] bg-bg-primary text-text-primary font-sans antialiased print:block print:w-full print:bg-white print:text-black">
       {/* Sidebar - Desktop */}
       <aside className="hidden lg:flex flex-col gap-8 w-[260px] h-screen bg-bg-secondary/70 backdrop-blur-xl border-r border-glass-border p-6 z-10 sticky top-0 print:hidden">
-        <Link href={user?.role === 'staff' ? '/billing' : '/overview'} className="flex items-center gap-3 p-2 group">
-          <Package className="text-blue-500 group-hover:scale-105 transition-transform" size={24} />
-          <span className="text-lg font-bold tracking-wider text-text-primary">GODOWN</span>
+        <Link href={user?.role === 'staff' ? '/billing' : '/overview'} className="flex items-center gap-3 p-1.5 rounded-2xl group hover:bg-white/5 transition-all">
+          <div className="relative h-10 w-16 rounded-xl overflow-hidden bg-white/95 p-1 border border-glass-border shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+            <Image
+              src="/logo.png"
+              alt="Godown Logo"
+              width={64}
+              height={36}
+              className="h-full w-full object-contain"
+              priority
+            />
+          </div>
+          <div className="flex flex-col min-w-0">
+            <span className="text-base font-extrabold tracking-wider text-text-primary leading-tight">GODOWN</span>
+            <span className="text-[10px] font-semibold text-text-muted tracking-wide uppercase">Warehouse</span>
+          </div>
         </Link>
 
         <nav 
@@ -536,7 +549,7 @@ export default function AppLayout({
       <div className="flex flex-col min-h-screen min-w-0">
         {/* Header */}
         <header className="flex items-center justify-between h-[60px] sm:h-[70px] bg-bg-secondary/70 backdrop-blur-md border-b border-glass-border px-4 sm:px-6 lg:px-8 sticky top-0 z-30 gap-4 print:hidden">
-          <div className="flex items-center gap-3 sm:gap-4">
+          <div className="flex items-center gap-2.5 sm:gap-4">
             <button 
               className="lg:hidden flex items-center justify-center text-text-primary bg-glass-bg border border-glass-border p-2 rounded-lg cursor-pointer active:scale-95" 
               onClick={() => setMobileMenuOpen(true)}
@@ -544,6 +557,22 @@ export default function AppLayout({
             >
               <Menu size={20} />
             </button>
+            <Link 
+              href={user?.role === 'staff' ? '/billing' : '/overview'} 
+              className="lg:hidden flex items-center gap-1.5 shrink-0"
+              title="Godown Overview"
+            >
+              <div className="relative h-7 w-12 rounded-lg overflow-hidden bg-white/95 p-0.5 border border-glass-border shadow-2xs flex items-center justify-center">
+                <Image
+                  src="/logo.png"
+                  alt="Godown Logo"
+                  width={48}
+                  height={28}
+                  className="h-full w-full object-contain"
+                  priority
+                />
+              </div>
+            </Link>
             {isProductsSubRoute ? (
               <div className="flex items-center gap-2 min-w-0">
                 <button
@@ -688,9 +717,21 @@ export default function AppLayout({
           }`}
         >
           <div className="flex items-center justify-between">
-            <Link href={user?.role === 'staff' ? '/billing' : '/overview'} onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-2.5">
-              <Package className="text-blue-500" size={24} />
-              <span className="text-lg font-bold tracking-wider text-text-primary">GODOWN</span>
+            <Link href={user?.role === 'staff' ? '/billing' : '/overview'} onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-3">
+              <div className="relative h-9 w-14 rounded-xl overflow-hidden bg-white/95 p-0.5 border border-glass-border shadow-xs flex items-center justify-center shrink-0">
+                <Image
+                  src="/logo.png"
+                  alt="Godown Logo"
+                  width={56}
+                  height={32}
+                  className="h-full w-full object-contain"
+                  priority
+                />
+              </div>
+              <div className="flex flex-col min-w-0">
+                <span className="text-base font-extrabold tracking-wider text-text-primary leading-tight">GODOWN</span>
+                <span className="text-[10px] font-semibold text-text-muted tracking-wide uppercase">Warehouse</span>
+              </div>
             </Link>
             <button 
               className="text-text-muted hover:text-text-primary p-1.5 rounded-lg hover:bg-white/5 cursor-pointer" 

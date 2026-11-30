@@ -6,6 +6,11 @@ import { AuthProvider } from "@/context/AuthContext";
 export const metadata: Metadata = {
   title: "Godown - Warehouse & Inventory Management",
   description: "Warehouse management, inventory, and staff attendance system.",
+  icons: {
+    icon: "/logo.png",
+    shortcut: "/logo.png",
+    apple: "/logo.png",
+  },
 };
 
 export default function RootLayout({
