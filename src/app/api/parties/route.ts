@@ -1,82 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { PartyModel, IParty } from '@/models/Party';
-import { ChallanModel, IChallan } from '@/models/Challan';
 
 export async function GET(req: NextRequest) {
   try {
     await connectToDatabase();
-
-    // Auto-seed from existing Challans if Party collection is empty
-    const count = await PartyModel.countDocuments();
-    if (count === 0) {
-      try {
-        const existingChallans = await ChallanModel.find().sort({ createdAt: -1 }).lean<IChallan[]>();
-        const seenNames = new Set<string>();
-        const seedParties: Array<Partial<IParty>> = [];
-
-        for (const c of existingChallans) {
-          const cleanName = (c.partyName || '').trim();
-          if (cleanName && !seenNames.has(cleanName.toLowerCase())) {
-            seenNames.add(cleanName.toLowerCase());
-            seedParties.push({
-              partyName: cleanName,
-              mobileNo: c.mobileNo || '',
-              dispatchPerson: c.dispatchPerson || '',
-              salesPerson: c.salesPerson || '',
-              vehicleNo: c.vehicleNo || '',
-              freight: c.freight || '',
-              delivery: c.delivery || '',
-              notes: c.notes || '',
-              branch: c.branch || 'Ranchi'
-            });
-          }
-        }
-
-        // Default samples if no challans were present
-        if (seedParties.length === 0) {
-          seedParties.push(
-            {
-              partyName: 'Aluminium glass ghar (Hazaribagh)',
-              mobileNo: '9155158534',
-              dispatchPerson: 'Shruti Chakraborty',
-              salesPerson: 'Tehseen Sir',
-              vehicleNo: 'JH01FR0211',
-              freight: 'Paid by depo 420',
-              delivery: 'Hazaribagh',
-              notes: 'Regular dealer for ACP sheets',
-              branch: 'Ranchi'
-            },
-            {
-              partyName: 'A.B.G. International (Apna Art)',
-              mobileNo: '9155158534',
-              dispatchPerson: 'Shruti Chakraborty',
-              salesPerson: 'Tehseen Sir',
-              vehicleNo: 'JH01FJ7992',
-              freight: 'Paid by Party',
-              delivery: 'RNC',
-              notes: 'Direct delivery',
-              branch: 'Ranchi'
-            },
-            {
-              partyName: 'A.B.G International (Pushpranjan Sir)',
-              mobileNo: '9199902885',
-              dispatchPerson: 'Shruti Chakraborty',
-              salesPerson: 'Pushpranjan Sir',
-              vehicleNo: 'JH01FY4067',
-              freight: '700 Paid by Party',
-              delivery: 'Vikash Chowk',
-              notes: 'Wholesale order',
-              branch: 'Ranchi'
-            }
-          );
-        }
-
-        await PartyModel.insertMany(seedParties);
-      } catch (seedErr) {
-        console.error('Auto seed parties notice:', seedErr);
-      }
-    }
 
     const { searchParams } = new URL(req.url);
     const query = searchParams.get('q') || '';

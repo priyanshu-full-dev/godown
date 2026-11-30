@@ -1,52 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { SalesPersonModel, ISalesPerson } from '@/models/SalesPerson';
-import { ChallanModel, IChallan } from '@/models/Challan';
-import { PartyModel, IParty } from '@/models/Party';
 
 export async function GET(req: NextRequest) {
   try {
     await connectToDatabase();
-
-    // Auto seed if empty
-    const count = await SalesPersonModel.countDocuments();
-    if (count === 0) {
-      try {
-        const seedNames = new Set<string>();
-
-        // Check challans
-        const challans = await ChallanModel.find({ salesPerson: { $exists: true, $ne: '' } }).lean<IChallan[]>();
-        for (const c of challans) {
-          if (c.salesPerson && c.salesPerson.trim()) {
-            seedNames.add(c.salesPerson.trim());
-          }
-        }
-
-        // Check parties
-        const parties = await PartyModel.find({ salesPerson: { $exists: true, $ne: '' } }).lean<IParty[]>();
-        for (const p of parties) {
-          if (p.salesPerson && p.salesPerson.trim()) {
-            seedNames.add(p.salesPerson.trim());
-          }
-        }
-
-        // Fallbacks
-        seedNames.add('Tehseen Sir');
-        seedNames.add('Pushpranjan Sir');
-
-        const docs = Array.from(seedNames).map((name) => ({
-          name,
-          phone: '',
-          branch: 'Ranchi',
-          isActive: true,
-          notes: 'Warehouse Sales Representative'
-        }));
-
-        await SalesPersonModel.insertMany(docs);
-      } catch (seedErr) {
-        console.error('Auto seed sales persons notice:', seedErr);
-      }
-    }
 
     const { searchParams } = new URL(req.url);
     const query = searchParams.get('q') || '';

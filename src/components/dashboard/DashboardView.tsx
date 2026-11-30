@@ -143,15 +143,41 @@ export default function DashboardView({
 
   const categoryEntries = Object.entries(categorySummary).sort((a, b) => b[1] - a[1]);
 
-  // Monthly profit/revenue trend calculations
-  const monthlyProfitTrend = [
-    { name: 'Jan', revenue: 48000, expense: 2200 },
-    { name: 'Feb', revenue: 55000, expense: 3100 },
-    { name: 'Mar', revenue: 72000, expense: 2800 },
-    { name: 'Apr', revenue: 68000, expense: 3400 },
-    { name: 'May', revenue: 81000, expense: 4200 },
-    { name: 'Jun', revenue: totalSellingPrice > 0 ? totalSellingPrice : 95000, expense: totalExpensesCut > 0 ? totalExpensesCut : 4500 }
-  ];
+  // Monthly profit/revenue trend computed dynamically from actual Challans & Expenses
+  const monthlyProfitTrend = useMemo(() => {
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const now = new Date();
+    const result = [];
+
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const mName = monthNames[d.getMonth()];
+      const year = d.getFullYear();
+      const monthNum = d.getMonth() + 1;
+      const monthStr = `${year}-${String(monthNum).padStart(2, '0')}`;
+      const altMonthStr = `${String(monthNum).padStart(2, '0')}.${String(year).slice(-2)}`;
+
+      const monthChallans = challans.filter(ch => {
+        const date = ch.date || '';
+        return date.includes(monthStr) || date.endsWith(altMonthStr);
+      });
+      const monthRev = monthChallans.reduce((sum, ch) => sum + (ch.totalAmount || 0), 0);
+
+      const monthExps = expenses.filter(exp => {
+        const date = exp.date || '';
+        return date.startsWith(monthStr);
+      });
+      const monthExp = monthExps.reduce((sum, exp) => sum + (Number(exp.amount) || 0), 0);
+
+      result.push({
+        name: mName,
+        revenue: monthRev,
+        expense: monthExp
+      });
+    }
+
+    return result;
+  }, [challans, expenses]);
 
   // SVG Chart Dimensions & Computations
   const width = 600;
@@ -159,7 +185,7 @@ export default function DashboardView({
   const padding = 30;
   const chartWidth = width - padding * 2;
   const chartHeight = height - padding * 2;
-  const maxRevenue = Math.max(...monthlyProfitTrend.map(d => d.revenue), 100000);
+  const maxRevenue = Math.max(...monthlyProfitTrend.map(d => d.revenue), 1000);
 
   const points = monthlyProfitTrend.map((data, index) => {
     const x = padding + (index / (monthlyProfitTrend.length - 1)) * chartWidth;
@@ -554,7 +580,7 @@ export default function DashboardView({
                     fontWeight="600" 
                     textAnchor="middle"
                   >
-                    {Math.round(p.revenue / 1000)}k
+                    {p.revenue > 0 ? `${Math.round(p.revenue / 1000)}k` : '₹0'}
                   </text>
                 </g>
               ))}
