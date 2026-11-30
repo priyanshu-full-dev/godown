@@ -161,24 +161,16 @@ function LoginContent() {
 
       {/* Top Bar with Brand & Theme Switcher */}
       <div className="absolute top-4 sm:top-6 left-4 sm:left-8 right-4 sm:right-8 flex items-center justify-between z-20">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-16 rounded-xl bg-white/95 border border-glass-border p-1 overflow-hidden flex items-center justify-center shadow-md">
+        <div className="flex items-center">
+          <div className="relative h-12 w-28 sm:h-14 sm:w-36 flex items-center">
             <Image
               src="/logo.png"
               alt="Godown Logo"
-              width={64}
-              height={36}
-              className="h-full w-full object-contain"
+              fill
+              sizes="144px"
+              className="object-contain filter drop-shadow-md"
               priority
             />
-          </div>
-          <div className="flex flex-col">
-            <span className="font-extrabold text-sm sm:text-base tracking-wider text-text-primary leading-tight">
-              GODOWN
-            </span>
-            <span className="text-[0.62rem] text-text-muted font-medium">
-              Inventory & Warehouse
-            </span>
           </div>
         </div>
 
@@ -200,14 +192,14 @@ function LoginContent() {
       <div className="w-full max-w-[400px] relative z-10 pt-10 sm:pt-0">
         <div className="glass-panel p-6 sm:p-8 rounded-3xl border border-glass-border/70 shadow-2xl backdrop-blur-2xl flex flex-col gap-5">
           {/* Card Header */}
-          <div className="flex flex-col items-center text-center gap-2.5">
-            <div className="h-16 w-28 rounded-2xl bg-white/95 border border-glass-border/80 p-1.5 shadow-xl flex items-center justify-center mb-1 hover:scale-105 transition-transform">
+          <div className="flex flex-col items-center text-center gap-2">
+            <div className="relative h-20 w-44 flex items-center justify-center mb-1 hover:scale-105 transition-transform">
               <Image
                 src="/logo.png"
                 alt="Godown Warehouse"
-                width={112}
-                height={60}
-                className="h-full w-full object-contain"
+                fill
+                sizes="176px"
+                className="object-contain filter drop-shadow-lg"
                 priority
               />
             </div>

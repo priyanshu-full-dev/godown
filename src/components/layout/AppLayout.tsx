@@ -403,20 +403,20 @@ export default function AppLayout({
     <div className="min-h-screen grid grid-cols-1 lg:grid-cols-[260px_1fr] bg-bg-primary text-text-primary font-sans antialiased print:block print:w-full print:bg-white print:text-black">
       {/* Sidebar - Desktop */}
       <aside className="hidden lg:flex flex-col gap-8 w-[260px] h-screen bg-bg-secondary/70 backdrop-blur-xl border-r border-glass-border p-6 z-10 sticky top-0 print:hidden">
-        <Link href={user?.role === 'staff' ? '/billing' : '/overview'} className="flex items-center gap-3 p-1.5 rounded-2xl group hover:bg-white/5 transition-all">
-          <div className="relative h-10 w-16 rounded-xl overflow-hidden bg-white/95 p-1 border border-glass-border shadow-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+        <Link 
+          href={user?.role === 'staff' ? '/billing' : '/overview'} 
+          className="flex items-center justify-center p-2 rounded-2xl group transition-all"
+          title="Godown Overview"
+        >
+          <div className="relative w-full max-w-[210px] h-20 flex items-center justify-center group-hover:scale-105 transition-transform">
             <Image
               src="/logo.png"
               alt="Godown Logo"
-              width={64}
-              height={36}
-              className="h-full w-full object-contain"
+              fill
+              sizes="210px"
+              className="object-contain filter drop-shadow-md"
               priority
             />
-          </div>
-          <div className="flex flex-col min-w-0">
-            <span className="text-base font-extrabold tracking-wider text-text-primary leading-tight">GODOWN</span>
-            <span className="text-[10px] font-semibold text-text-muted tracking-wide uppercase">Warehouse</span>
           </div>
         </Link>
 
@@ -559,16 +559,16 @@ export default function AppLayout({
             </button>
             <Link 
               href={user?.role === 'staff' ? '/billing' : '/overview'} 
-              className="lg:hidden flex items-center gap-1.5 shrink-0"
+              className="lg:hidden flex items-center shrink-0 mr-1"
               title="Godown Overview"
             >
-              <div className="relative h-7 w-12 rounded-lg overflow-hidden bg-white/95 p-0.5 border border-glass-border shadow-2xs flex items-center justify-center">
+              <div className="relative h-9 w-20 flex items-center justify-center">
                 <Image
                   src="/logo.png"
                   alt="Godown Logo"
-                  width={48}
-                  height={28}
-                  className="h-full w-full object-contain"
+                  fill
+                  sizes="80px"
+                  className="object-contain filter drop-shadow-xs"
                   priority
                 />
               </div>
@@ -717,20 +717,21 @@ export default function AppLayout({
           }`}
         >
           <div className="flex items-center justify-between">
-            <Link href={user?.role === 'staff' ? '/billing' : '/overview'} onClick={() => setMobileMenuOpen(false)} className="flex items-center gap-3">
-              <div className="relative h-9 w-14 rounded-xl overflow-hidden bg-white/95 p-0.5 border border-glass-border shadow-xs flex items-center justify-center shrink-0">
+            <Link 
+              href={user?.role === 'staff' ? '/billing' : '/overview'} 
+              onClick={() => setMobileMenuOpen(false)} 
+              className="flex items-center"
+              title="Godown Overview"
+            >
+              <div className="relative h-14 w-36 flex items-center justify-center">
                 <Image
                   src="/logo.png"
                   alt="Godown Logo"
-                  width={56}
-                  height={32}
-                  className="h-full w-full object-contain"
+                  fill
+                  sizes="144px"
+                  className="object-contain filter drop-shadow-md"
                   priority
                 />
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-base font-extrabold tracking-wider text-text-primary leading-tight">GODOWN</span>
-                <span className="text-[10px] font-semibold text-text-muted tracking-wide uppercase">Warehouse</span>
               </div>
             </Link>
             <button 
