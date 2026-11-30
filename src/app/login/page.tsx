@@ -12,7 +12,6 @@ import {
   AlertCircle, 
   Sun, 
   Moon,
-  Sparkles,
   CheckCircle2,
   Clock,
   ShieldAlert
@@ -159,21 +158,8 @@ function LoginContent() {
       <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-purple-500/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-cyan-500/5 rounded-full blur-3xl pointer-events-none" />
 
-      {/* Top Bar with Brand & Theme Switcher */}
-      <div className="absolute top-4 sm:top-6 left-4 sm:left-8 right-4 sm:right-8 flex items-center justify-between z-20">
-        <div className="flex items-center">
-          <div className="relative h-12 w-28 sm:h-14 sm:w-36 flex items-center">
-            <Image
-              src="/logo.png"
-              alt="Godown Logo"
-              fill
-              sizes="144px"
-              className="object-contain filter drop-shadow-md"
-              priority
-            />
-          </div>
-        </div>
-
+      {/* Top Bar with Theme Switcher */}
+      <div className="absolute top-4 sm:top-6 right-4 sm:right-8 flex items-center z-20">
         <button
           type="button"
           onClick={toggleTheme}
@@ -354,21 +340,6 @@ function LoginContent() {
               )}
             </button>
           </form>
-
-          {/* Helper Callout */}
-          <div className="p-3 rounded-2xl bg-blue-500/5 border border-blue-500/15 flex items-start gap-2 text-[0.68rem] text-text-muted">
-            <Sparkles size={14} className="text-blue-400 shrink-0 mt-0.5" />
-            <span>
-              <strong>Rate Limited Security:</strong> 3 consecutive failed login attempts will temporarily lock login for 5 minutes to prevent brute-force attacks.
-            </span>
-          </div>
-
-          {/* Card Footer */}
-          <div className="text-center pt-2 border-t border-glass-border/40">
-            <span className="text-[0.65rem] text-text-muted">
-              Secure Session Authentication • Encrypted JWT Tokens
-            </span>
-          </div>
         </div>
       </div>
     </div>
