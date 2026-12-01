@@ -18,7 +18,18 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 
+const emptySubscribe = () => () => {};
+
+function useMounted() {
+  return React.useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+}
+
 function LoginContent() {
+  const mounted = useMounted();
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -27,12 +38,21 @@ function LoginContent() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [lockoutSeconds, setLockoutSeconds] = useState(0);
   const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null);
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    if (typeof window !== 'undefined') {
-      return (localStorage.getItem('theme') as 'dark' | 'light') || 'dark';
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+
+  useEffect(() => {
+    const saved = localStorage.getItem('theme') as 'dark' | 'light';
+    if (saved && (saved === 'dark' || saved === 'light')) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setTheme(saved);
+      document.documentElement.setAttribute('data-theme', saved);
+      if (saved === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
     }
-    return 'dark';
-  });
+  }, []);
 
   const { login, user } = useAuth();
   const searchParams = useSearchParams();
@@ -105,12 +125,22 @@ function LoginContent() {
     setError('');
     setSuccessMsg('');
 
-    if (phone.length < 10) {
-      setError('Please enter a valid 10-digit mobile number.');
+    if (!phone || phone.trim() === '') {
+      setError('Please enter your 10-digit registered mobile number.');
       return;
     }
 
-    if (!password || password.length < 4) {
+    if (phone.length < 10) {
+      setError('Mobile number must be exactly 10 digits.');
+      return;
+    }
+
+    if (!password || password.trim() === '') {
+      setError('Please enter your password.');
+      return;
+    }
+
+    if (password.length < 4) {
       setError('Password must be at least 4 characters long.');
       return;
     }
@@ -163,13 +193,14 @@ function LoginContent() {
         <button
           type="button"
           onClick={toggleTheme}
+          suppressHydrationWarning
           className="p-2 rounded-xl bg-bg-secondary/70 border border-glass-border text-text-muted hover:text-text-primary transition-all shadow-xs cursor-pointer active:scale-95"
           title="Toggle Dark / Light Theme"
         >
-          {theme === 'dark' ? (
-            <Sun size={17} className="text-amber-400" />
-          ) : (
+          {mounted && theme === 'light' ? (
             <Moon size={17} className="text-purple-400" />
+          ) : (
+            <Sun size={17} className="text-amber-400" />
           )}
         </button>
       </div>
@@ -248,7 +279,7 @@ function LoginContent() {
           )}
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
             {/* Mobile Number Input */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
@@ -268,12 +299,11 @@ function LoginContent() {
                 <input
                   type="tel"
                   inputMode="numeric"
-                  required
                   autoFocus
                   disabled={lockoutSeconds > 0}
                   value={phone}
                   onChange={handlePhoneChange}
-                  placeholder="98765 43210"
+                  placeholder="0000000000"
                   className="glass-input !pl-20 text-xs font-mono font-semibold tracking-wider py-2.5 rounded-xl w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 />
               </div>
@@ -291,10 +321,12 @@ function LoginContent() {
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
-                  required
                   disabled={lockoutSeconds > 0}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (error && lockoutSeconds <= 0) setError('');
+                  }}
                   placeholder="Enter your password"
                   className="glass-input !pr-10 text-xs font-medium py-2.5 rounded-xl w-full disabled:opacity-50 disabled:cursor-not-allowed"
                 />
@@ -313,7 +345,7 @@ function LoginContent() {
             {/* Submit Button */}
             <button
               type="submit"
-              disabled={isSubmitting || lockoutSeconds > 0 || phone.length < 10 || password.length < 4}
+              disabled={isSubmitting || lockoutSeconds > 0}
               className={`btn-primary py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 mt-2 cursor-pointer shadow-lg transition-all ${
                 lockoutSeconds > 0
                   ? '!bg-rose-500/20 !border-rose-500/40 !text-rose-600 dark:!text-rose-300 !cursor-not-allowed shadow-none'

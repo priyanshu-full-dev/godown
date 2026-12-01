@@ -549,7 +549,7 @@ export default function AppLayout({
       <div className="flex flex-col min-h-screen min-w-0">
         {/* Header */}
         <header className="flex items-center justify-between h-[60px] sm:h-[70px] bg-bg-secondary/70 backdrop-blur-md border-b border-glass-border px-4 sm:px-6 lg:px-8 sticky top-0 z-30 gap-4 print:hidden">
-          <div className="flex items-center gap-2.5 sm:gap-4">
+          <div className="flex items-center gap-3 sm:gap-4">
             <button 
               className="lg:hidden flex items-center justify-center text-text-primary bg-glass-bg border border-glass-border p-2 rounded-lg cursor-pointer active:scale-95" 
               onClick={() => setMobileMenuOpen(true)}
@@ -557,22 +557,6 @@ export default function AppLayout({
             >
               <Menu size={20} />
             </button>
-            <Link 
-              href={user?.role === 'staff' ? '/billing' : '/overview'} 
-              className="lg:hidden flex items-center shrink-0 mr-1"
-              title="Godown Overview"
-            >
-              <div className="relative h-9 w-20 flex items-center justify-center">
-                <Image
-                  src="/logo.png"
-                  alt="Godown Logo"
-                  fill
-                  sizes="80px"
-                  className="object-contain filter drop-shadow-xs"
-                  priority
-                />
-              </div>
-            </Link>
             {isProductsSubRoute ? (
               <div className="flex items-center gap-2 min-w-0">
                 <button
