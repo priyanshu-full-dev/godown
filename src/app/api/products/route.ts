@@ -231,6 +231,56 @@ export async function PUT(req: Request) {
       ? { _id: id }
       : { code: String(code || '').trim().toUpperCase() };
 
+    const existingProduct = await ProductModel.findOne(query).lean<IProduct>();
+    if (!existingProduct) {
+      return NextResponse.json(
+        { success: false, error: 'Product not found' },
+        { status: 404 }
+      );
+    }
+
+    // Only Super Admin is permitted to remove any existing size or color from a product
+    const removingExistingSizes = (() => {
+      if (normalizedSizes === undefined) return false;
+      const prevSizes = Array.isArray(existingProduct.sizes) && existingProduct.sizes.length > 0
+        ? existingProduct.sizes
+        : (existingProduct.size ? existingProduct.size.split(',').map((s: string) => s.trim()).filter(Boolean) : []);
+      const nextLower = new Set(normalizedSizes.map((s: string) => s.toLowerCase()));
+      return prevSizes.some((sz: string) => sz && !nextLower.has(sz.toLowerCase()));
+    })();
+
+    const removingExistingColors = (() => {
+      if (normalizedColors === undefined) return false;
+      const prevColors = Array.isArray(existingProduct.colors) ? existingProduct.colors : [];
+      const nextLower = new Set(normalizedColors.map((c: string) => c.trim().toLowerCase()));
+      return prevColors.some((col: string) => col && !nextLower.has(col.trim().toLowerCase()));
+    })();
+
+    const removingExistingThickness = (() => {
+      if (thickness === undefined) return false;
+      const prevList = String(existingProduct.thickness || '').split(',').map((t: string) => t.trim()).filter(Boolean);
+      const nextList = String(thickness || '').split(',').map((t: string) => t.trim()).filter(Boolean);
+      const nextLower = new Set(nextList.map((t: string) => t.toLowerCase()));
+      return prevList.some((t: string) => !nextLower.has(t.toLowerCase()));
+    })();
+
+    if (removingExistingSizes || removingExistingColors || removingExistingThickness) {
+      const currentUser = await getCurrentUserFromReq(req);
+      if (!currentUser || currentUser.role !== 'super_admin') {
+        return NextResponse.json(
+          {
+            success: false,
+            error: removingExistingSizes
+              ? 'Forbidden: Only Super Admin can remove existing product sizes.'
+              : removingExistingColors
+                ? 'Forbidden: Only Super Admin can remove existing product colors.'
+                : 'Forbidden: Only Super Admin can remove existing product thicknesses.'
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const updateFields: Record<string, unknown> = {};
     if (name) updateFields.name = name.trim();
     if (code) updateFields.code = code.trim().toUpperCase();

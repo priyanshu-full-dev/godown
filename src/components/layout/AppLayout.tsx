@@ -77,12 +77,32 @@ export default function AppLayout({
   const { user, logout, refreshUser } = useAuth();
 
   const isAuthPage = pathname === '/login';
+  const inAppHistoryRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    if (!pathname || pathname === '/login') return;
+    const historyList = inAppHistoryRef.current;
+    if (historyList[historyList.length - 1] !== pathname) {
+      historyList.push(pathname);
+      if (historyList.length > 50) historyList.shift();
+    }
+  }, [pathname]);
 
   const isProductsSubRoute = Boolean(pathname && pathname.startsWith('/products/') && pathname !== '/products');
   const isAttendanceSubRoute = Boolean(pathname && pathname.startsWith('/attendance/') && pathname !== '/attendance');
   const isUsersSubRoute = Boolean(pathname && pathname.startsWith('/users/') && pathname !== '/users');
 
-  const currentCategory = isProductsSubRoute ? decodeURIComponent((pathname || '').replace('/products/', '')) : null;
+  const productPathSegments = isProductsSubRoute
+    ? (pathname || '').replace('/products/', '').split('/').filter(Boolean).map((seg) => {
+        try {
+          return decodeURIComponent(seg);
+        } catch {
+          return seg;
+        }
+      })
+    : [];
+  const currentCategory = productPathSegments[0] || null;
+  const isProductDetailSubRoute = productPathSegments.length >= 2;
   const currentWorkerId = isAttendanceSubRoute ? decodeURIComponent((pathname || '').replace('/attendance/', '')) : null;
   const currentUserId = isUsersSubRoute ? decodeURIComponent((pathname || '').replace('/users/', '')) : null;
 
@@ -561,9 +581,15 @@ export default function AppLayout({
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
-                  onClick={() => router.push('/products')}
+                  onClick={() => {
+                    if (isProductDetailSubRoute && currentCategory) {
+                      router.push(`/products/${encodeURIComponent(currentCategory)}`);
+                    } else {
+                      router.push('/products');
+                    }
+                  }}
                   className="glass-button py-1 px-2 sm:py-1.5 sm:px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-text-primary hover:bg-bg-tertiary cursor-pointer shrink-0"
-                  title="Back to All Categories"
+                  title={isProductDetailSubRoute ? `Back to ${currentCategory}` : 'Back to All Categories'}
                 >
                   <ArrowLeft size={14} />
                   <span className="hidden sm:inline">Back</span>
@@ -573,7 +599,20 @@ export default function AppLayout({
                     Products
                   </Link>
                   <span className="text-text-muted text-xs font-normal">/</span>
-                  <span className="truncate">{currentCategory}</span>
+                  {isProductDetailSubRoute && currentCategory ? (
+                    <>
+                      <Link
+                        href={`/products/${encodeURIComponent(currentCategory)}`}
+                        className="text-text-muted hover:text-text-primary transition-colors truncate"
+                      >
+                        {currentCategory}
+                      </Link>
+                      <span className="text-text-muted text-xs font-normal">/</span>
+                      <span className="truncate">Details</span>
+                    </>
+                  ) : (
+                    <span className="truncate">{currentCategory}</span>
+                  )}
                 </div>
               </div>
             ) : isAttendanceSubRoute ? (
@@ -616,15 +655,20 @@ export default function AppLayout({
               </div>
             ) : (
               <div className="flex items-center gap-2.5 min-w-0">
-                {pathname !== '/overview' && pathname !== '/' && (
+                {pathname !== '/overview' && pathname !== '/' && !(user?.role === 'staff' && pathname === '/billing') && (
                   <button
                     type="button"
                     onClick={() => {
-                      if (typeof window !== 'undefined' && window.history.length > 1) {
-                        router.back();
-                      } else {
-                        router.push(user?.role === 'staff' ? '/billing' : '/overview');
+                      const historyList = inAppHistoryRef.current;
+                      if (historyList.length > 1) {
+                        historyList.pop();
+                        const prevPath = historyList[historyList.length - 1];
+                        if (prevPath && prevPath !== '/login') {
+                          router.push(prevPath);
+                          return;
+                        }
                       }
+                      router.push(user?.role === 'staff' ? '/billing' : '/overview');
                     }}
                     className="glass-button py-1 px-2 sm:py-1.5 sm:px-2.5 rounded-lg flex items-center gap-1.5 text-xs font-semibold text-text-primary hover:bg-bg-tertiary cursor-pointer shrink-0 transition-colors"
                     title="Back to Previous Page"

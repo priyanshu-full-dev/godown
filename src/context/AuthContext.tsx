@@ -15,6 +15,7 @@ export interface AuthUser {
 export interface LoginResult {
   success: boolean;
   error?: string;
+  user?: AuthUser;
   isFirstTimeSetup?: boolean;
   lockedOut?: boolean;
   retryAfterSeconds?: number;
@@ -148,7 +149,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(null);
           localStorage.removeItem('godown_user');
           if (!window.location.pathname.startsWith('/login')) {
-            window.location.href = `/login?from=${encodeURIComponent(window.location.pathname)}`;
+            window.location.replace(`/login?from=${encodeURIComponent(window.location.pathname)}`);
           }
         }
       }
@@ -214,6 +215,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem('godown_user', JSON.stringify(data.user));
       return { 
         success: true, 
+        user: data.user,
         isFirstTimeSetup: Boolean(data.isFirstTimeSetup) 
       };
     } catch (err: unknown) {

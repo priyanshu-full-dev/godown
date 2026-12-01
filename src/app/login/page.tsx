@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import Image from 'next/image';
 import { useSearchParams } from 'next/navigation';
 import { 
@@ -56,8 +56,18 @@ function LoginContent() {
 
   const { login, user } = useAuth();
   const searchParams = useSearchParams();
-  const defaultTarget = user?.role === 'staff' ? '/billing' : '/overview';
-  const redirectTarget = searchParams?.get('from') || defaultTarget;
+
+  const resolveRedirectTarget = useCallback((role?: string) => {
+    const defaultTarget = role === 'staff' ? '/billing' : '/overview';
+    const fromParam = searchParams?.get('from');
+    if (!fromParam || !fromParam.startsWith('/') || fromParam.startsWith('/login')) {
+      return defaultTarget;
+    }
+    if (role === 'staff' && fromParam.startsWith('/overview')) {
+      return '/billing';
+    }
+    return fromParam;
+  }, [searchParams]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -69,14 +79,32 @@ function LoginContent() {
   }, [theme]);
 
   useEffect(() => {
-    if (user && !isSubmitting) {
-      const fromParam = searchParams?.get('from');
-      const target = (user.role === 'staff' && (!fromParam || fromParam.startsWith('/overview')))
-        ? '/billing'
-        : (fromParam || '/overview');
-      window.location.href = target;
+    if (user && !isSubmitting && !searchParams?.has('logout')) {
+      window.location.replace(resolveRedirectTarget(user.role));
     }
-  }, [user, searchParams, isSubmitting]);
+  }, [user, isSubmitting, searchParams, resolveRedirectTarget]);
+
+  // Guard against browser Back-Forward Cache (bfcache) restoring a stale login snapshot
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        const stored = localStorage.getItem('godown_user');
+        if (stored && !searchParams?.has('logout')) {
+          try {
+            const parsed = JSON.parse(stored);
+            window.location.replace(resolveRedirectTarget(parsed?.role));
+            return;
+          } catch {
+            // ignore parse error
+          }
+        }
+        setIsSubmitting(false);
+        setSuccessMsg('');
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, [searchParams, resolveRedirectTarget]);
 
   // Live countdown timer for rate limit lockout cooldown
   useEffect(() => {
@@ -170,9 +198,10 @@ function LoginContent() {
           : 'Login successful! Entering Godown...'
       );
 
-      // Instant reliable navigation ensuring the cookie is attached to the destination request
+      // Replace /login in browser history so pressing Back inside the app never returns to the login page
+      const destination = resolveRedirectTarget(res.user?.role);
       setTimeout(() => {
-        window.location.href = redirectTarget;
+        window.location.replace(destination);
       }, 200);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Authentication failed';

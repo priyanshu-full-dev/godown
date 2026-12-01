@@ -2,20 +2,19 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { 
-  Package, 
-  Plus, 
-  Search, 
-  AlertTriangle, 
-  CheckCircle2, 
-  Edit3, 
-  Trash2, 
-  X, 
-  DollarSign, 
+import {
+  Package,
+  Plus,
+  Search,
+  AlertTriangle,
+  CheckCircle2,
+  Edit3,
+  Trash2,
+  X,
+  DollarSign,
   Layers,
   ArrowLeft,
   ChevronRight,
-  ChevronDown,
   Boxes,
   Palette,
   Maximize2,
@@ -26,10 +25,14 @@ import {
   Flame,
   TrendingDown,
   TrendingUp,
-  AlertOctagon
+  AlertOctagon,
+  ArrowUpDown,
+  Ruler,
+  Lock
 } from 'lucide-react';
 import { Product, CategoryItem } from '../../lib/data';
 import { ChallanRecord } from '../billing/BillingView';
+import { useAuth } from '@/context/AuthContext';
 
 export interface StagedChallanItem {
   id: string;
@@ -48,6 +51,7 @@ interface ProductsViewProps {
   categories?: CategoryItem[];
   challans?: ChallanRecord[];
   initialCategory?: string | null;
+  initialProductId?: string | null;
   onAddCategory?: (category: CategoryItem) => Promise<{ success: boolean; error?: string }>;
   onUpdateCategory?: (category: CategoryItem & { oldName?: string }) => Promise<{ success: boolean; error?: string }>;
   onDeleteCategory?: (name: string, id?: string) => Promise<{ success: boolean; error?: string }>;
@@ -57,10 +61,10 @@ interface ProductsViewProps {
 }
 
 // Visual themes for standard warehouse categories
-const CATEGORY_THEMES: Record<string, { 
-  badge: string; 
-  dot: string; 
-  iconBg: string; 
+const CATEGORY_THEMES: Record<string, {
+  badge: string;
+  dot: string;
+  iconBg: string;
   border: string;
   defaultUnit: string;
   description: string;
@@ -271,9 +275,9 @@ function getColorStyle(colorName: string): { backgroundColor: string; className:
   }
   for (const [key, val] of Object.entries(COLOR_PALETTES)) {
     if (normalized.includes(key)) {
-      return { 
-        backgroundColor: val.bg, 
-        className: val.border ? `border ${val.border}` : 'border border-black/10 dark:border-white/10' 
+      return {
+        backgroundColor: val.bg,
+        className: val.border ? `border ${val.border}` : 'border border-black/10 dark:border-white/10'
       };
     }
   }
@@ -438,6 +442,7 @@ export default function ProductsView({
   categories,
   challans,
   initialCategory,
+  initialProductId,
   onAddCategory,
   onUpdateCategory,
   onDeleteCategory,
@@ -446,10 +451,21 @@ export default function ProductsView({
   onDeleteProduct
 }: ProductsViewProps) {
   const router = useRouter();
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'super_admin';
 
-  // Navigation: derived from route initialCategory, with internal fallback
+  // Navigation: derived from route initialCategory / initialProductId, with internal fallback
   const [internalCategory, setInternalCategory] = useState<string | null>(null);
   const selectedCategory = initialCategory !== undefined ? (initialCategory || null) : internalCategory;
+  const isProductDetailMode = Boolean(initialProductId);
+
+  const selectedProduct = useMemo(() => {
+    if (!initialProductId) return null;
+    return products.find(p =>
+      (p.id && p.id === initialProductId) ||
+      (p.code && p.code.toLowerCase() === initialProductId.toLowerCase())
+    ) || null;
+  }, [initialProductId, products]);
 
   const handleSelectCategory = (catName: string) => {
     setInternalCategory(catName);
@@ -459,6 +475,21 @@ export default function ProductsView({
   const handleBackToAllCategories = () => {
     setInternalCategory(null);
     router.push('/products');
+  };
+
+  const handleOpenProductDetail = (p: Product) => {
+    const cat = p.category || selectedCategory || 'General';
+    const identifier = p.id || p.code;
+    router.push(`/products/${encodeURIComponent(cat)}/${encodeURIComponent(identifier)}`);
+  };
+
+  const handleBackToCategory = () => {
+    const cat = selectedCategory || selectedProduct?.category;
+    if (cat) {
+      router.push(`/products/${encodeURIComponent(cat)}`);
+    } else {
+      router.push('/products');
+    }
   };
 
   const [searchTerm, setSearchTerm] = useState('');
@@ -653,8 +684,8 @@ export default function ProductsView({
 
   // Aggregate dead stock metrics for current scope
   const deadStockMetrics = useMemo(() => {
-    const targetProducts = selectedCategory 
-      ? products.filter(p => p.category === selectedCategory) 
+    const targetProducts = selectedCategory
+      ? products.filter(p => p.category === selectedCategory)
       : products;
 
     let deadCount = 0;
@@ -724,6 +755,7 @@ export default function ProductsView({
   // Modal States
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [formError, setFormError] = useState('');
 
   // Form Fields
   const [formName, setFormName] = useState('');
@@ -745,11 +777,44 @@ export default function ProductsView({
   // Delete Confirmation State
   const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
 
-  // Expandable Row State
-  const [expandedProductId, setExpandedProductId] = useState<string | null>(null);
-
-  // Color filter within expanded drawer
+  // Color filter within product detail breakdown
   const [colorFilterTerm, setColorFilterTerm] = useState('');
+
+  // Detail Page: Size sorting & filtering + Quick Add Size & Quick Add Product/Variant modals
+  const [selectedDetailSize, setSelectedDetailSize] = useState<string>('ALL');
+  const [detailSortBy, setDetailSortBy] = useState<
+    'default' | 'stock_desc' | 'stock_asc' | 'color_name_asc' | 'color_name_desc' | 'color_code_asc' | 'color_code_desc'
+  >('default');
+
+  const [isQuickAddSizeOpen, setIsQuickAddSizeOpen] = useState(false);
+  const [quickNewSizeName, setQuickNewSizeName] = useState('');
+  const [quickNewSizes, setQuickNewSizes] = useState<string[]>([]);
+  const [quickSizeError, setQuickSizeError] = useState('');
+  const [isSavingQuickSize, setIsSavingQuickSize] = useState(false);
+  const [confirmRemoveSize, setConfirmRemoveSize] = useState<string | null>(null);
+  const [removingSizeName, setRemovingSizeName] = useState<string | null>(null);
+
+  const [isQuickAddColorOpen, setIsQuickAddColorOpen] = useState(false);
+  const [quickNewColorCode, setQuickNewColorCode] = useState('');
+  const [quickNewColorName, setQuickNewColorName] = useState('');
+  const [quickNewColors, setQuickNewColors] = useState<Array<{ code: string; name: string; label: string }>>([]);
+  const [quickColorError, setQuickColorError] = useState('');
+  const [isSavingQuickColor, setIsSavingQuickColor] = useState(false);
+  const [confirmRemoveColor, setConfirmRemoveColor] = useState<string | null>(null);
+  const [removingColorLabel, setRemovingColorLabel] = useState<string | null>(null);
+
+  const [isQuickAddThicknessOpen, setIsQuickAddThicknessOpen] = useState(false);
+  const [quickNewThicknessInput, setQuickNewThicknessInput] = useState('');
+  const [quickNewThicknesses, setQuickNewThicknesses] = useState<string[]>([]);
+  const [quickThicknessError, setQuickThicknessError] = useState('');
+  const [isSavingQuickThickness, setIsSavingQuickThickness] = useState(false);
+  const [removingThicknessName, setRemovingThicknessName] = useState<string | null>(null);
+
+  const [isQuickAddVariantOpen, setIsQuickAddVariantOpen] = useState(false);
+  const [quickVariantCardSizes, setQuickVariantCardSizes] = useState<Record<string, string[]>>({});
+  const [quickVariantMatrixStocks, setQuickVariantMatrixStocks] = useState<Record<string, Record<string, number>>>({});
+  const [quickVariantError, setQuickVariantError] = useState('');
+  const [isSavingQuickVariant, setIsSavingQuickVariant] = useState(false);
 
   // Staged Challan Items for Quick Add to Challan
   const [stagedChallanItems, setStagedChallanItems] = useState<StagedChallanItem[]>([]);
@@ -971,9 +1036,9 @@ export default function ProductsView({
       if (p.colors && p.colors.length > 0) {
         p.colors.forEach(c => entry!.availableColors.add(c));
       }
-      
-      const pSizes = (p.sizes && p.sizes.length > 0) 
-        ? p.sizes 
+
+      const pSizes = (p.sizes && p.sizes.length > 0)
+        ? p.sizes
         : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
 
       pSizes.forEach(s => entry!.availableSizes.add(s));
@@ -1145,14 +1210,14 @@ export default function ProductsView({
         if (deadSubFilter === 'slow_only' && prodStatus !== 'slow') return false;
       }
 
-      const pSizes = (p.sizes && p.sizes.length > 0) 
-        ? p.sizes 
+      const pSizes = (p.sizes && p.sizes.length > 0)
+        ? p.sizes
         : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
 
       const term = searchTerm.toLowerCase().trim();
       const cleanTerm = term.replace(/[^a-z0-9]/gi, '');
 
-      const matchesSearch = 
+      const matchesSearch =
         !term ||
         p.name.toLowerCase().includes(term) ||
         p.code.toLowerCase().includes(term) ||
@@ -1212,42 +1277,43 @@ export default function ProductsView({
     const targetCat = defaultCat || selectedCategory || categoryStats[0]?.name || '';
     const targetCatConfig = categoryStats.find(c => c.name.toLowerCase() === targetCat.toLowerCase());
     const initialUnit = targetCatConfig?.unitType || CATEGORY_THEMES[targetCat]?.defaultUnit || 'Units';
-    const isSheet = initialUnit === 'Sheets' || ['boards', 'laminates'].includes(targetCat.toLowerCase());
+
+    let nextSkuNum = 100 + products.length + 1;
+    const existingCodesSet = new Set(products.map(p => (p.code || '').toUpperCase()));
+    while (existingCodesSet.has(`PRD-${nextSkuNum}`)) {
+      nextSkuNum += 1;
+    }
 
     setEditingProduct(null);
     setFormName('');
-    setFormCode(`PRD-${Math.floor(100 + Math.random() * 900)}`);
+    setFormCode(`PRD-${nextSkuNum}`);
     setFormCategory(targetCat);
     setFormColors('');
-    setFormSizes(
-      isSheet
-        ? '8x4, 10x4, 12x4'
-        : initialUnit === 'Kg'
-        ? '1 inch, 1.5 inch, 2 inch, 2.5 inch, 3 inch'
-        : 'Standard'
-    );
-    setFormThickness(isSheet ? '18mm' : '');
-    setFormStock(initialUnit === 'Kg' ? 500 : 100);
+    setFormSizes('');
+    setFormThickness('');
+    setFormStock(0);
     setFormUnit(initialUnit);
     setFormMinStock(initialUnit === 'Kg' ? 50 : 20);
-    setFormUnitPrice(initialUnit === 'Kg' ? 95 : 1850);
+    setFormUnitPrice(0);
     setFormDescription('');
     setFormBranch('Ranchi');
     setNewColorName('');
     setNewColorCode('');
     setShowManualColorEdit(false);
+    setFormError('');
     setIsModalOpen(true);
   };
 
   // Open Modal for Edit
   const handleOpenEdit = (product: Product) => {
+    setFormError('');
     setEditingProduct(product);
     setFormName(product.name);
     setFormCode(product.code);
     setFormCategory(product.category);
     setFormColors((product.colors || []).join(', '));
-    const pSizes = (product.sizes && product.sizes.length > 0) 
-      ? product.sizes 
+    const pSizes = (product.sizes && product.sizes.length > 0)
+      ? product.sizes
       : (product.size ? product.size.split(',').map(s => s.trim()).filter(Boolean) : []);
     setFormSizes(pSizes.join(', '));
     setFormThickness(product.thickness || '');
@@ -1279,42 +1345,49 @@ export default function ProductsView({
     const primarySize = parsedSizes.length > 0 ? parsedSizes[0] : 'Standard';
     const finalThickness = formHasThickness ? formThickness.trim() : '';
 
-    if (editingProduct) {
-      await onUpdateProduct({
-        ...editingProduct,
-        name: formName.trim(),
-        code: formCode.trim().toUpperCase(),
-        category: formCategory.trim(),
-        thickness: finalThickness,
-        size: primarySize,
-        sizes: parsedSizes,
-        colors: parsedColors,
-        stock: Number(formStock),
-        unit: formUnit.trim() || 'Units',
-        minStock: Number(formMinStock),
-        unitPrice: Number(formUnitPrice),
-        description: formDescription.trim(),
-        branch: formBranch
-      });
-    } else {
-      await onAddProduct({
-        name: formName.trim(),
-        code: formCode.trim().toUpperCase(),
-        category: formCategory.trim(),
-        thickness: finalThickness,
-        size: primarySize,
-        sizes: parsedSizes,
-        colors: parsedColors,
-        stock: Number(formStock),
-        unit: formUnit.trim() || 'Units',
-        minStock: Number(formMinStock),
-        unitPrice: Number(formUnitPrice),
-        description: formDescription.trim(),
-        branch: formBranch
-      });
-    }
+    setFormError('');
+    try {
+      if (editingProduct) {
+        await onUpdateProduct({
+          ...editingProduct,
+          name: formName.trim(),
+          code: formCode.trim().toUpperCase(),
+          category: formCategory.trim(),
+          thickness: finalThickness,
+          size: primarySize,
+          sizes: parsedSizes,
+          colors: parsedColors,
+          stock: Number(formStock),
+          unit: formUnit.trim() || 'Units',
+          minStock: Number(formMinStock),
+          unitPrice: Number(formUnitPrice),
+          description: formDescription.trim(),
+          branch: formBranch
+        });
+      } else {
+        const catCfg = categoryStats.find(c => c.name.toLowerCase() === formCategory.trim().toLowerCase());
+        const fallbackUnit = catCfg?.unitType || CATEGORY_THEMES[formCategory.trim()]?.defaultUnit || 'Units';
+        await onAddProduct({
+          name: formName.trim(),
+          code: formCode.trim().toUpperCase(),
+          category: formCategory.trim(),
+          thickness: '',
+          size: '',
+          sizes: [],
+          colors: [],
+          stock: 0,
+          unit: formUnit.trim() || fallbackUnit,
+          minStock: Math.max(0, Number(formMinStock) || 0),
+          unitPrice: 0,
+          description: '',
+          branch: 'Ranchi'
+        });
+      }
 
-    setIsModalOpen(false);
+      setIsModalOpen(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to save product.');
+    }
   };
 
   // Helpers for adding/removing color with color code
@@ -1331,7 +1404,7 @@ export default function ProductsView({
 
     const formattedEntry = code ? `${name} (${code})` : name;
     const current = formColors.split(',').map(c => c.trim()).filter(Boolean);
-    
+
     if (!current.includes(formattedEntry)) {
       setFormColors([...current, formattedEntry].join(', '));
     }
@@ -1357,18 +1430,604 @@ export default function ProductsView({
 
   // Delete Action
   const handleDeleteConfirm = async (id: string) => {
+    const wasViewingThisProduct = Boolean(isProductDetailMode && selectedProduct?.id === id);
     await onDeleteProduct(id);
     setDeletingProductId(null);
+    if (wasViewingThisProduct) {
+      handleBackToCategory();
+    }
   };
 
-  // Helper to render expanded size & pieces breakdown for desktop table and mobile card
-  const renderBreakdownContent = (p: Product) => {
-    const productSizes = (p.sizes && p.sizes.length > 0) 
-      ? p.sizes 
+  const handleOpenQuickAddSize = () => {
+    setQuickNewSizeName('');
+    setQuickNewSizes([]);
+    setQuickSizeError('');
+    setConfirmRemoveSize(null);
+    setRemovingSizeName(null);
+    setIsQuickAddSizeOpen(true);
+  };
+
+  const handleRemoveExistingSize = async (szToRemove: string) => {
+    if (!selectedProduct) return;
+    if (!isSuperAdmin) {
+      setQuickSizeError('Only Super Admin can remove existing sizes.');
+      return;
+    }
+
+    const existingSizes = getExistingSizesSet(selectedProduct).list;
+    const updatedSizes = existingSizes.filter(s => s.toLowerCase() !== szToRemove.toLowerCase());
+
+    const sizeTotals = getSizeBreakdown(selectedProduct);
+    const removedQty = Number(sizeTotals[szToRemove]) || 0;
+
+    const nextSizeStocks: Record<string, number> = { ...(selectedProduct.sizeStocks || {}) };
+    delete nextSizeStocks[szToRemove];
+
+    const nextColorSizeStocks: Record<string, Record<string, number>> = {};
+    if (selectedProduct.colorSizeStocks) {
+      Object.entries(selectedProduct.colorSizeStocks).forEach(([col, szMap]) => {
+        const copy = { ...(szMap || {}) };
+        delete copy[szToRemove];
+        nextColorSizeStocks[col] = copy;
+      });
+    }
+
+    const nextStock = Math.max(0, (Number(selectedProduct.stock) || 0) - removedQty);
+
+    setRemovingSizeName(szToRemove);
+    setQuickSizeError('');
+    try {
+      await onUpdateProduct({
+        ...selectedProduct,
+        size: updatedSizes[0] || '',
+        sizes: updatedSizes,
+        sizeStocks: nextSizeStocks,
+        colorSizeStocks: nextColorSizeStocks,
+        stock: nextStock
+      });
+      if (selectedDetailSize.toLowerCase() === szToRemove.toLowerCase()) {
+        setSelectedDetailSize('ALL');
+      }
+      setConfirmRemoveSize(null);
+    } catch (err) {
+      setQuickSizeError(err instanceof Error ? err.message : 'Failed to remove size.');
+    } finally {
+      setRemovingSizeName(null);
+    }
+  };
+
+  const getExistingSizesSet = (p: Product) => {
+    const existing = (p.sizes && p.sizes.length > 0)
+      ? p.sizes
+      : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
+    return {
+      list: existing,
+      lowerSet: new Set(existing.map(s => s.toLowerCase()))
+    };
+  };
+
+  const handleQueueQuickSizes = (rawText: string) => {
+    if (!selectedProduct) return;
+    const parts = rawText.split(',').map(s => s.trim()).filter(Boolean);
+    if (parts.length === 0) return;
+
+    const { lowerSet: existingLower } = getExistingSizesSet(selectedProduct);
+    const queuedLower = new Set(quickNewSizes.map(s => s.toLowerCase()));
+
+    const duplicates: string[] = [];
+    const added: string[] = [];
+
+    for (const part of parts) {
+      const lower = part.toLowerCase();
+      if (existingLower.has(lower)) {
+        duplicates.push(part);
+        continue;
+      }
+      if (!queuedLower.has(lower)) {
+        queuedLower.add(lower);
+        added.push(part);
+      }
+    }
+
+    if (added.length > 0) {
+      setQuickNewSizes(prev => [...prev, ...added]);
+      setQuickNewSizeName('');
+    }
+
+    if (duplicates.length > 0) {
+      setQuickSizeError(`Already exists in ${selectedProduct.name}: ${duplicates.join(', ')}`);
+    } else {
+      setQuickSizeError('');
+    }
+  };
+
+  const handleSubmitQuickAddSize = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProduct) return;
+
+    const { list: existingSizes, lowerSet: existingLower } = getExistingSizesSet(selectedProduct);
+    const mergedSizes: string[] = [...quickNewSizes];
+    const seenLower = new Set(mergedSizes.map(s => s.toLowerCase()));
+    const duplicates: string[] = [];
+
+    // Also include any sizes currently typed in the text input (comma-separated)
+    if (quickNewSizeName.trim()) {
+      const inlineParts = quickNewSizeName.split(',').map(s => s.trim()).filter(Boolean);
+      for (const part of inlineParts) {
+        const lower = part.toLowerCase();
+        if (existingLower.has(lower)) {
+          duplicates.push(part);
+        } else if (!seenLower.has(lower)) {
+          seenLower.add(lower);
+          mergedSizes.push(part);
+        }
+      }
+    }
+
+    if (mergedSizes.length === 0) {
+      setQuickSizeError(
+        duplicates.length > 0
+          ? `Size already exists in ${selectedProduct.name}: ${duplicates.join(', ')}`
+          : 'Please enter at least one size (e.g. 6X4, 7X4, 8X3).'
+      );
+      return;
+    }
+
+    const updatedSizes = [...existingSizes, ...mergedSizes];
+    const nextSizeStocks: Record<string, number> = {
+      ...getSizeBreakdown(selectedProduct),
+      ...(selectedProduct.sizeStocks || {})
+    };
+    for (const sz of mergedSizes) {
+      if (nextSizeStocks[sz] === undefined) {
+        nextSizeStocks[sz] = 0;
+      }
+    }
+
+    setIsSavingQuickSize(true);
+    setQuickSizeError('');
+    try {
+      await onUpdateProduct({
+        ...selectedProduct,
+        size: updatedSizes[0] || mergedSizes[0],
+        sizes: updatedSizes,
+        sizeStocks: nextSizeStocks
+      });
+      setIsQuickAddSizeOpen(false);
+    } catch (err) {
+      setQuickSizeError(err instanceof Error ? err.message : 'Failed to save new sizes.');
+    } finally {
+      setIsSavingQuickSize(false);
+    }
+  };
+
+  const formatColorWithCode = (name: string, code: string) => {
+    const cleanName = name.trim();
+    const cleanCode = code.trim().toUpperCase();
+    return cleanCode ? `${cleanName} (${cleanCode})` : cleanName;
+  };
+
+  const isSameColorEntry = (existingRaw: string, targetName: string, targetCode: string) => {
+    const parsed = parseColorAndCode(existingRaw);
+    const exName = parsed.name.trim().toLowerCase();
+    const exCode = (parsed.code || '').trim().toUpperCase();
+    const tName = targetName.trim().toLowerCase();
+    const tCode = targetCode.trim().toUpperCase();
+    const formattedTarget = formatColorWithCode(targetName, targetCode).toLowerCase();
+    return (
+      existingRaw.trim().toLowerCase() === formattedTarget ||
+      (tCode !== '' && exCode === tCode) ||
+      (exName === tName && exCode === tCode)
+    );
+  };
+
+  const handleOpenQuickAddColor = () => {
+    setQuickNewColorCode('');
+    setQuickNewColorName('');
+    setQuickNewColors([]);
+    setQuickColorError('');
+    setConfirmRemoveColor(null);
+    setRemovingColorLabel(null);
+    setIsQuickAddColorOpen(true);
+  };
+
+  const handleQueueQuickColor = () => {
+    if (!selectedProduct) return;
+    const cleanCode = quickNewColorCode.trim().toUpperCase();
+    const cleanName = quickNewColorName.trim();
+
+    if (!cleanCode || !cleanName) {
+      setQuickColorError('Please enter both Color Code and Color Name.');
+      return;
+    }
+
+    const existingColors = selectedProduct.colors || [];
+    if (existingColors.some(c => isSameColorEntry(c, cleanName, cleanCode))) {
+      setQuickColorError(`Color "${cleanName} (${cleanCode})" or code "${cleanCode}" already exists in ${selectedProduct.name}.`);
+      return;
+    }
+
+    if (quickNewColors.some(c => c.code.toUpperCase() === cleanCode || c.name.toLowerCase() === cleanName.toLowerCase())) {
+      setQuickColorError(`"${cleanName} (${cleanCode})" is already in the list below.`);
+      return;
+    }
+
+    setQuickNewColors(prev => [
+      ...prev,
+      { code: cleanCode, name: cleanName, label: formatColorWithCode(cleanName, cleanCode) }
+    ]);
+    setQuickNewColorCode('');
+    setQuickNewColorName('');
+    setQuickColorError('');
+  };
+
+  const handleRemoveExistingColor = async (colToRemove: string) => {
+    if (!selectedProduct) return;
+    if (!isSuperAdmin) {
+      setQuickColorError('Only Super Admin can remove existing colors.');
+      return;
+    }
+
+    const existingColors = selectedProduct.colors || [];
+    const updatedColors = existingColors.filter(c => c !== colToRemove);
+
+    const colorMatrix = getColorSizeBreakdown(selectedProduct);
+    const removedMap = colorMatrix[colToRemove] || {};
+    let totalRemoved = 0;
+
+    const nextSizeStocks: Record<string, number> = {
+      ...getSizeBreakdown(selectedProduct),
+      ...(selectedProduct.sizeStocks || {})
+    };
+    Object.entries(removedMap).forEach(([sz, qty]) => {
+      const q = Number(qty) || 0;
+      totalRemoved += q;
+      if (nextSizeStocks[sz] !== undefined) {
+        nextSizeStocks[sz] = Math.max(0, (Number(nextSizeStocks[sz]) || 0) - q);
+      }
+    });
+
+    const nextColorSizeStocks: Record<string, Record<string, number>> = {
+      ...(selectedProduct.colorSizeStocks || {})
+    };
+    delete nextColorSizeStocks[colToRemove];
+
+    const nextStock = Math.max(0, (Number(selectedProduct.stock) || 0) - totalRemoved);
+
+    setRemovingColorLabel(colToRemove);
+    setQuickColorError('');
+    try {
+      await onUpdateProduct({
+        ...selectedProduct,
+        colors: updatedColors,
+        sizeStocks: nextSizeStocks,
+        colorSizeStocks: nextColorSizeStocks,
+        stock: nextStock
+      });
+      setQuickVariantCardSizes(prev => {
+        const copy = { ...prev };
+        delete copy[colToRemove];
+        return copy;
+      });
+      setConfirmRemoveColor(null);
+    } catch (err) {
+      setQuickColorError(err instanceof Error ? err.message : 'Failed to remove color.');
+    } finally {
+      setRemovingColorLabel(null);
+    }
+  };
+
+  const handleSubmitQuickAddColor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProduct) return;
+
+    const existingColors = selectedProduct.colors || [];
+    const toAdd = [...quickNewColors];
+
+    const pendingCode = quickNewColorCode.trim().toUpperCase();
+    const pendingName = quickNewColorName.trim();
+
+    if (pendingCode || pendingName) {
+      if (!pendingCode || !pendingName) {
+        setQuickColorError('Please enter both Color Code and Color Name.');
+        return;
+      }
+      if (existingColors.some(c => isSameColorEntry(c, pendingName, pendingCode))) {
+        setQuickColorError(`Color "${pendingName} (${pendingCode})" or code "${pendingCode}" already exists in ${selectedProduct.name}.`);
+        return;
+      }
+      if (!toAdd.some(c => c.code.toUpperCase() === pendingCode || c.name.toLowerCase() === pendingName.toLowerCase())) {
+        toAdd.push({ code: pendingCode, name: pendingName, label: formatColorWithCode(pendingName, pendingCode) });
+      }
+    }
+
+    if (toAdd.length === 0) {
+      setQuickColorError('Please enter Color Code and Color Name.');
+      return;
+    }
+
+    const existingSizes = getExistingSizesSet(selectedProduct).list;
+    const nextColorSizeStocks: Record<string, Record<string, number>> = {
+      ...(selectedProduct.colorSizeStocks || {})
+    };
+    const nextColors = [...existingColors];
+
+    toAdd.forEach((item) => {
+      nextColors.push(item.label);
+      const szMap: Record<string, number> = {};
+      (existingSizes.length > 0 ? existingSizes : ['Standard']).forEach((sz) => {
+        szMap[sz] = 0;
+      });
+      nextColorSizeStocks[item.label] = szMap;
+    });
+
+    setIsSavingQuickColor(true);
+    setQuickColorError('');
+    try {
+      await onUpdateProduct({
+        ...selectedProduct,
+        colors: nextColors,
+        colorSizeStocks: nextColorSizeStocks
+      });
+      setIsQuickAddColorOpen(false);
+    } catch (err) {
+      setQuickColorError(err instanceof Error ? err.message : 'Failed to save color.');
+    } finally {
+      setIsSavingQuickColor(false);
+    }
+  };
+
+  const getExistingThicknessesList = (p: Product) => {
+    return (p.thickness || '')
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean);
+  };
+
+  const handleOpenQuickAddThickness = () => {
+    setQuickNewThicknessInput('');
+    setQuickNewThicknesses([]);
+    setQuickThicknessError('');
+    setRemovingThicknessName(null);
+    setIsQuickAddThicknessOpen(true);
+  };
+
+  const handleQueueQuickThickness = (rawText: string) => {
+    if (!selectedProduct) return;
+    const parts = rawText.split(',').map(t => t.trim()).filter(Boolean);
+    if (parts.length === 0) return;
+
+    const existingList = getExistingThicknessesList(selectedProduct);
+    const existingLower = new Set(existingList.map(t => t.toLowerCase()));
+    const queuedLower = new Set(quickNewThicknesses.map(t => t.toLowerCase()));
+
+    const duplicates: string[] = [];
+    const added: string[] = [];
+
+    for (const part of parts) {
+      const lower = part.toLowerCase();
+      if (existingLower.has(lower)) {
+        duplicates.push(part);
+        continue;
+      }
+      if (!queuedLower.has(lower)) {
+        queuedLower.add(lower);
+        added.push(part);
+      }
+    }
+
+    if (added.length > 0) {
+      setQuickNewThicknesses(prev => [...prev, ...added]);
+      setQuickNewThicknessInput('');
+    }
+
+    if (duplicates.length > 0) {
+      setQuickThicknessError(`Already exists in ${selectedProduct.name}: ${duplicates.join(', ')}`);
+    } else {
+      setQuickThicknessError('');
+    }
+  };
+
+  const handleRemoveExistingThickness = async (thToRemove: string) => {
+    if (!selectedProduct) return;
+    if (!isSuperAdmin) {
+      setQuickThicknessError('Only Super Admin can remove existing thicknesses.');
+      return;
+    }
+
+    const existingList = getExistingThicknessesList(selectedProduct);
+    const updatedList = existingList.filter(t => t.toLowerCase() !== thToRemove.toLowerCase());
+
+    setRemovingThicknessName(thToRemove);
+    setQuickThicknessError('');
+    try {
+      await onUpdateProduct({
+        ...selectedProduct,
+        thickness: updatedList.join(', ')
+      });
+    } catch (err) {
+      setQuickThicknessError(err instanceof Error ? err.message : 'Failed to remove thickness.');
+    } finally {
+      setRemovingThicknessName(null);
+    }
+  };
+
+  const handleSubmitQuickAddThickness = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProduct) return;
+
+    const existingList = getExistingThicknessesList(selectedProduct);
+    const existingLower = new Set(existingList.map(t => t.toLowerCase()));
+    const mergedNew: string[] = [...quickNewThicknesses];
+    const seenLower = new Set(mergedNew.map(t => t.toLowerCase()));
+    const duplicates: string[] = [];
+
+    if (quickNewThicknessInput.trim()) {
+      const inlineParts = quickNewThicknessInput.split(',').map(t => t.trim()).filter(Boolean);
+      for (const part of inlineParts) {
+        const lower = part.toLowerCase();
+        if (existingLower.has(lower)) {
+          duplicates.push(part);
+        } else if (!seenLower.has(lower)) {
+          seenLower.add(lower);
+          mergedNew.push(part);
+        }
+      }
+    }
+
+    if (mergedNew.length === 0) {
+      setQuickThicknessError(
+        duplicates.length > 0
+          ? `Thickness already exists in ${selectedProduct.name}: ${duplicates.join(', ')}`
+          : 'Please enter at least one thickness (e.g. 5mm, 6mm, 18mm).'
+      );
+      return;
+    }
+
+    const updatedThickness = [...existingList, ...mergedNew].join(', ');
+    setIsSavingQuickThickness(true);
+    setQuickThicknessError('');
+    try {
+      await onUpdateProduct({
+        ...selectedProduct,
+        thickness: updatedThickness
+      });
+      setIsQuickAddThicknessOpen(false);
+    } catch (err) {
+      setQuickThicknessError(err instanceof Error ? err.message : 'Failed to save thickness.');
+    } finally {
+      setIsSavingQuickThickness(false);
+    }
+  };
+
+  const handleOpenQuickAddVariant = () => {
+    if (!selectedProduct) {
+      handleOpenAdd();
+      return;
+    }
+    if (!categoryHasColors && (!selectedProduct.colors || selectedProduct.colors.length === 0)) {
+      handleOpenAdd(selectedProduct.category || selectedCategory || undefined);
+      return;
+    }
+    setQuickVariantCardSizes({});
+    setQuickVariantMatrixStocks({});
+    setQuickVariantError('');
+    setIsQuickAddVariantOpen(true);
+  };
+
+  const handleToggleQuickVariantCardSize = (col: string, sz: string) => {
+    setQuickVariantError('');
+    setQuickVariantCardSizes(prev => {
+      const current = prev[col] || [];
+      const exists = current.includes(sz);
+      if (exists) {
+        setQuickVariantMatrixStocks(matrix => ({
+          ...matrix,
+          [col]: {
+            ...(matrix[col] || {}),
+            [sz]: 0
+          }
+        }));
+        const nextList = current.filter(s => s !== sz);
+        if (nextList.length === 0) {
+          const copy = { ...prev };
+          delete copy[col];
+          return copy;
+        }
+        return { ...prev, [col]: nextList };
+      }
+      return { ...prev, [col]: [...current, sz] };
+    });
+  };
+
+  const handleSubmitQuickAddVariant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedProduct) return;
+
+    const existingSizes = getExistingSizesSet(selectedProduct).list;
+    const existingColors = selectedProduct.colors || [];
+
+    const selectedEntries: Array<{ col: string; sz: string; qty: number }> = [];
+    existingColors.forEach((col) => {
+      const activeCardSizes = quickVariantCardSizes[col] || [];
+      activeCardSizes.forEach((sz) => {
+        selectedEntries.push({
+          col,
+          sz,
+          qty: Math.max(0, Number(quickVariantMatrixStocks[col]?.[sz]) || 0)
+        });
+      });
+    });
+
+    if (selectedEntries.length === 0) {
+      setQuickVariantError('Please select a size on at least one color card and enter quantity.');
+      return;
+    }
+
+    const sizesSet = new Set(existingSizes);
+    selectedEntries.forEach(({ sz }) => {
+      if (sz !== 'Standard' || existingSizes.length === 0) sizesSet.add(sz);
+    });
+    const nextSizes = Array.from(sizesSet);
+
+    const baseColorMatrix = getColorSizeBreakdown(selectedProduct);
+    const nextColorSizeStocks: Record<string, Record<string, number>> = {};
+    existingColors.forEach(col => {
+      nextColorSizeStocks[col] = {
+        ...(baseColorMatrix[col] || {}),
+        ...(selectedProduct.colorSizeStocks?.[col] || {})
+      };
+    });
+
+    const nextSizeStocks: Record<string, number> = {
+      ...getSizeBreakdown(selectedProduct),
+      ...(selectedProduct.sizeStocks || {})
+    };
+
+    let addedTotal = 0;
+    selectedEntries.forEach(({ col, sz, qty }) => {
+      nextColorSizeStocks[col] = { ...(nextColorSizeStocks[col] || {}) };
+      nextColorSizeStocks[col][sz] = (Number(nextColorSizeStocks[col][sz]) || 0) + qty;
+      nextSizeStocks[sz] = (Number(nextSizeStocks[sz]) || 0) + qty;
+      addedTotal += qty;
+    });
+
+    const nextStock = (Number(selectedProduct.stock) || 0) + addedTotal;
+
+    setIsSavingQuickVariant(true);
+    setQuickVariantError('');
+    try {
+      await onUpdateProduct({
+        ...selectedProduct,
+        colors: existingColors,
+        sizes: nextSizes,
+        size: nextSizes[0] || selectedProduct.size,
+        sizeStocks: nextSizeStocks,
+        colorSizeStocks: nextColorSizeStocks,
+        stock: nextStock
+      });
+      setIsQuickAddVariantOpen(false);
+    } catch (err) {
+      setQuickVariantError(err instanceof Error ? err.message : 'Failed to add product.');
+    } finally {
+      setIsSavingQuickVariant(false);
+    }
+  };
+
+  // Helper to render size & pieces breakdown inside dedicated product detail page
+  const renderBreakdownContent = (p: Product, isDedicatedPage = false) => {
+    const productSizes = (p.sizes && p.sizes.length > 0)
+      ? p.sizes
       : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
     const productColors = p.colors || [];
+    const sizeTotalsMap = getSizeBreakdown(p);
     const colorMatrix = getColorSizeBreakdown(p);
-    const displayedColors = productColors.filter((c, idx) => {
+
+    const activeSizes = (isDedicatedPage && selectedDetailSize !== 'ALL' && productSizes.includes(selectedDetailSize))
+      ? [selectedDetailSize]
+      : productSizes;
+
+    const displayedColorsRaw = productColors.filter((c, idx) => {
       if (!colorFilterTerm) return true;
       const term = colorFilterTerm.toLowerCase().trim();
       if (!term) return true;
@@ -1396,6 +2055,49 @@ export default function ProductsView({
         ))
       );
     });
+
+    const effectiveSort = isDedicatedPage && detailSortBy === 'default' && selectedDetailSize !== 'ALL'
+      ? 'stock_desc'
+      : detailSortBy;
+
+    const displayedColors = isDedicatedPage
+      ? [...displayedColorsRaw].sort((a, b) => {
+        const parsedA = parseColorAndCode(a);
+        const parsedB = parseColorAndCode(b);
+        if (effectiveSort === 'color_name_asc') {
+          return parsedA.name.localeCompare(parsedB.name, undefined, { numeric: true, sensitivity: 'base' });
+        }
+        if (effectiveSort === 'color_name_desc') {
+          return parsedB.name.localeCompare(parsedA.name, undefined, { numeric: true, sensitivity: 'base' });
+        }
+        if (effectiveSort === 'color_code_asc' || effectiveSort === 'color_code_desc') {
+          const codeA = parsedA.code || '';
+          const codeB = parsedB.code || '';
+          if (!codeA && codeB) return 1;
+          if (codeA && !codeB) return -1;
+          const cmp = codeA.localeCompare(codeB, undefined, { numeric: true, sensitivity: 'base' });
+          return effectiveSort === 'color_code_asc' ? cmp : -cmp;
+        }
+        const aSum = activeSizes.reduce((sum, sz) => sum + (colorMatrix[a]?.[sz] ?? 0), 0);
+        const bSum = activeSizes.reduce((sum, sz) => sum + (colorMatrix[b]?.[sz] ?? 0), 0);
+        if (effectiveSort === 'stock_desc') return bSum - aSum;
+        if (effectiveSort === 'stock_asc') return aSum - bSum;
+        return 0;
+      })
+      : displayedColorsRaw;
+
+    const displayedSizesList = isDedicatedPage
+      ? [...activeSizes].sort((a, b) => {
+        if (detailSortBy === 'color_name_asc') return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+        if (detailSortBy === 'color_name_desc') return b.localeCompare(a, undefined, { numeric: true, sensitivity: 'base' });
+        const aQty = sizeTotalsMap[a] ?? 0;
+        const bQty = sizeTotalsMap[b] ?? 0;
+        if (detailSortBy === 'stock_desc') return bQty - aQty;
+        if (detailSortBy === 'stock_asc') return aQty - bQty;
+        return 0;
+      })
+      : activeSizes;
+
     const unitLabel = p.unit || 'Units';
     const salesInfo = productSalesMap.get(p.id);
 
@@ -1409,25 +2111,132 @@ export default function ProductsView({
     const slowColorsCount = productColors.filter(c => (salesInfo?.getColorStatus(c) || 'dead') === 'slow').length;
     const activeColorsCount = productColors.filter(c => (salesInfo?.getColorStatus(c) || 'dead') === 'active').length;
 
+    const activeTotalPieces = (categoryHasColors && productColors.length > 0)
+      ? displayedColors.reduce((sum, c) => sum + activeSizes.reduce((s, sz) => s + (colorMatrix[c]?.[sz] ?? 0), 0), 0)
+      : activeSizes.reduce((sum, sz) => sum + (sizeTotalsMap[sz] ?? 0), 0);
+
     return (
       <div className="flex flex-col gap-3 animate-in fade-in duration-200">
-        {/* Compact Top Action Bar with Variant Movement Badges */}
+        {/* TOP DEDICATED PAGE TOOLBAR: 1) Sizes for Sorting/Filtering, 2) Add Size, 3) Add Product */}
+        {isDedicatedPage && (
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 p-2.5 sm:p-3 rounded-xl bg-bg-tertiary/70 border border-glass-border">
+            {/* 1. Sizes Selector & Sort */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[0.68rem] font-bold uppercase tracking-wider text-text-muted flex items-center gap-1 mr-1">
+                <Ruler size={12} className="text-blue-400" />
+                <span>Sizes:</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedDetailSize('ALL')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${selectedDetailSize === 'ALL'
+                  ? 'bg-blue-600 text-white border-blue-500 shadow-xs'
+                  : 'bg-bg-secondary text-text-secondary border-glass-border hover:border-blue-500/40'
+                  }`}
+              >
+                All Sizes ({productSizes.length})
+              </button>
+              {productSizes.map((sz) => {
+                const szCount = sizeTotalsMap[sz] ?? 0;
+                const isSelected = selectedDetailSize === sz;
+                return (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => setSelectedDetailSize(isSelected ? 'ALL' : sz)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold border transition-all cursor-pointer flex items-center gap-1.5 ${isSelected
+                      ? 'bg-blue-600 text-white border-blue-500 shadow-xs'
+                      : 'bg-bg-secondary text-text-primary border-glass-border hover:border-blue-500/40'
+                      }`}
+                    title={`Filter & sort by size ${sz}`}
+                  >
+                    <span>{sz}</span>
+                    <span className={`text-[0.62rem] px-1.5 py-0.2 rounded-full ${isSelected ? 'bg-white/20 text-white' : 'bg-bg-tertiary text-text-muted'
+                      }`}>
+                      {szCount}
+                    </span>
+                  </button>
+                );
+              })}
+
+              {/* Sort Selector */}
+              <div className="flex items-center gap-1 ml-1 pl-2 border-l border-glass-border/60">
+                <ArrowUpDown size={12} className="text-text-muted shrink-0" />
+                <select
+                  value={detailSortBy}
+                  onChange={(e) => setDetailSortBy(e.target.value as 'default' | 'stock_desc' | 'stock_asc' | 'color_name_asc' | 'color_name_desc' | 'color_code_asc' | 'color_code_desc')}
+                  className="bg-bg-secondary border border-glass-border rounded-lg px-2 py-1 text-[0.7rem] font-semibold text-text-primary cursor-pointer focus:outline-none focus:border-blue-500"
+                  title="Sort by color code, color name, or stock"
+                >
+                  <option value="default">Sort: Default</option>
+                  <option value="color_code_asc">Color Code: A → Z</option>
+                  <option value="color_code_desc">Color Code: Z → A</option>
+                  <option value="color_name_asc">Color Name: A → Z</option>
+                  <option value="color_name_desc">Color Name: Z → A</option>
+                  <option value="stock_desc">Stock: High to Low</option>
+                  <option value="stock_asc">Stock: Low to High</option>
+                </select>
+              </div>
+            </div>
+
+            {/* 2. Add Size, Add Color, Add Thickness & 3. Add Product Buttons */}
+            <div className="flex items-center gap-2 flex-wrap shrink-0 self-start lg:self-auto">
+              <button
+                type="button"
+                onClick={handleOpenQuickAddSize}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bg-secondary border border-glass-border hover:border-purple-500/50 text-xs font-semibold text-text-primary hover:text-purple-400 transition-all cursor-pointer shadow-xs"
+                title="Add or manage sizes"
+              >
+                <Maximize2 size={13} className="text-purple-400" />
+                <span>+ Add Size</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenQuickAddColor}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bg-secondary border border-glass-border hover:border-pink-500/50 text-xs font-semibold text-text-primary hover:text-pink-400 transition-all cursor-pointer shadow-xs"
+                title="Add or manage colors with code & name"
+              >
+                <Palette size={13} className="text-pink-400" />
+                <span>+ Add Color</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenQuickAddThickness}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bg-secondary border border-glass-border hover:border-amber-500/50 text-xs font-semibold text-text-primary hover:text-amber-400 transition-all cursor-pointer shadow-xs"
+                title="Add or manage thickness"
+              >
+                <Layers size={13} className="text-amber-400" />
+                <span>+ Add Thickness</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenQuickAddVariant}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition-all cursor-pointer shadow-xs"
+                title={`Add product inside ${p.name}`}
+              >
+                <Plus size={14} />
+                <span>Add Product</span>
+              </button>
+            </div>
+          </div>
+        )}
+        {/* Compact Top Action Bar with Search & Variant Movement Badges */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 flex-wrap">
-            {categoryHasColors && productColors.length > 3 && (
-              <div className="relative">
-                <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
-                <input 
+          <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+            {((categoryHasColors && isDedicatedPage) || (categoryHasColors && productColors.length > 3)) && (
+              <div className="relative w-full sm:w-64">
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted pointer-events-none" />
+                <input
                   type="text"
-                  placeholder="Filter color shade..."
+                  placeholder="Search by color name or code..."
                   value={colorFilterTerm}
                   onChange={(e) => setColorFilterTerm(e.target.value)}
-                  className="glass-input py-1.5 !pl-8 pr-7 text-xs w-40 sm:w-48 rounded-lg font-normal"
+                  className="glass-input py-1.5 !pl-8 pr-7 text-xs w-full rounded-lg font-normal"
                   onClick={(e) => e.stopPropagation()}
                 />
                 {colorFilterTerm && (
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     onClick={(e) => { e.stopPropagation(); setColorFilterTerm(''); }}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary text-[10px] cursor-pointer"
                   >
@@ -1442,9 +2251,8 @@ export default function ProductsView({
                 <span className="text-xs font-bold text-text-primary">
                   Size Breakdown ({productSizes.length} {productSizes.length === 1 ? 'Size' : 'Sizes'})
                 </span>
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold border ${
-                  deadSizesCount > 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' : 'bg-bg-tertiary text-text-muted border-glass-border'
-                }`}>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold border ${deadSizesCount > 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' : 'bg-bg-tertiary text-text-muted border-glass-border'
+                  }`}>
                   🔴 {deadSizesCount} Dead (0 sold)
                 </span>
                 {slowSizesCount > 0 && (
@@ -1460,9 +2268,8 @@ export default function ProductsView({
               </div>
             ) : categoryHasColors ? (
               <div className="flex items-center gap-1.5 flex-wrap">
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold border ${
-                  deadColorsCount > 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' : 'bg-bg-tertiary text-text-muted border-glass-border'
-                }`}>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold border ${deadColorsCount > 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' : 'bg-bg-tertiary text-text-muted border-glass-border'
+                  }`}>
                   🔴 {deadColorsCount} Dead Shades (0 sold)
                 </span>
                 {slowColorsCount > 0 && (
@@ -1484,30 +2291,21 @@ export default function ProductsView({
           </div>
 
           {/* Action Shortcuts */}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleOpenEdit(p);
-              }}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-bg-tertiary border border-glass-border text-xs font-medium text-text-secondary hover:text-blue-500 hover:border-blue-500/40 transition-colors cursor-pointer"
-            >
-              <Edit3 size={13} />
-              <span className="hidden sm:inline">Edit Specs</span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setExpandedProductId(null);
-              }}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-bg-tertiary border border-glass-border text-xs font-medium text-text-muted hover:text-text-primary transition-colors cursor-pointer"
-            >
-              <X size={13} />
-              <span>Close</span>
-            </button>
-          </div>
+          {!isDedicatedPage && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenEdit(p);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-bg-tertiary border border-glass-border text-xs font-medium text-text-secondary hover:text-blue-500 hover:border-blue-500/40 transition-colors cursor-pointer"
+              >
+                <Edit3 size={13} />
+                <span className="hidden sm:inline">Edit Specs</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* CASE 1: Category Tracks Colors (Color × Size Matrix) */}
@@ -1518,19 +2316,18 @@ export default function ProductsView({
                 <thead>
                   <tr className="bg-bg-secondary/90 border-b border-glass-border/60 text-[0.65rem] font-semibold text-text-muted uppercase">
                     <th className="py-2.5 px-3 min-w-[150px] sm:min-w-[180px]">Color / Shade & Code</th>
-                    {productSizes.map((sz) => {
+                    {activeSizes.map((sz) => {
                       const szSold = salesInfo?.getSizeSold(sz) ?? 0;
                       return (
                         <th key={sz} className="py-2.5 px-2 text-center min-w-[90px]">
                           <div className="flex flex-col items-center">
                             <span className="font-mono font-bold text-blue-400">{sz}</span>
-                            <span className={`text-[0.58rem] font-mono font-semibold px-1 py-0.2 rounded mt-0.5 ${
-                              szSold === 0 
-                                ? 'text-rose-500 bg-rose-500/10' 
-                                : szSold <= 10 
-                                  ? 'text-amber-500 bg-amber-500/10' 
-                                  : 'text-emerald-500 bg-emerald-500/10'
-                            }`}>
+                            <span className={`text-[0.58rem] font-mono font-semibold px-1 py-0.2 rounded mt-0.5 ${szSold === 0
+                              ? 'text-rose-500 bg-rose-500/10'
+                              : szSold <= 10
+                                ? 'text-amber-500 bg-amber-500/10'
+                                : 'text-emerald-500 bg-emerald-500/10'
+                              }`}>
                               {szSold} sold
                             </span>
                           </div>
@@ -1547,8 +2344,24 @@ export default function ProductsView({
                 <tbody className="divide-y divide-glass-border/30">
                   {displayedColors.length === 0 ? (
                     <tr>
-                      <td colSpan={productSizes.length + 6} className="py-4 text-center text-text-muted text-xs">
-                        No color matching &quot;{colorFilterTerm}&quot; found
+                      <td colSpan={activeSizes.length + 6} className="py-6 text-center text-text-muted text-xs">
+                        {colorFilterTerm ? (
+                          <span>No product matching &quot;{colorFilterTerm}&quot; found</span>
+                        ) : (
+                          <div className="flex flex-col items-center justify-center gap-2">
+                            <span>No products / shades added inside {p.name} yet.</span>
+                            {isDedicatedPage && (
+                              <button
+                                type="button"
+                                onClick={handleOpenQuickAddVariant}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer shadow-xs"
+                              >
+                                <Plus size={13} />
+                                <span>Add Product to {p.name}</span>
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ) : (
@@ -1558,8 +2371,8 @@ export default function ProductsView({
                       const origIdx = productColors.indexOf(colName);
                       const colorCode = colorInfo.code || `SH-${String((origIdx >= 0 ? origIdx : 0) + 1).padStart(2, '0')}`;
                       const colStocks = colorMatrix[colName] || {};
-                      const totalPiecesForColor = productSizes.reduce(
-                        (sum, sz) => sum + (colStocks[sz] ?? 0), 
+                      const totalPiecesForColor = activeSizes.reduce(
+                        (sum, sz) => sum + (colStocks[sz] ?? 0),
                         0
                       );
                       const colorValuation = totalPiecesForColor * p.unitPrice;
@@ -1567,20 +2380,19 @@ export default function ProductsView({
                       const colStatus = salesInfo?.getColorStatus(colName) ?? 'dead';
 
                       return (
-                        <tr 
-                          key={colName} 
+                        <tr
+                          key={colName}
                           onClick={(e) => e.stopPropagation()}
-                          className={`transition-colors ${
-                            colStatus === 'dead'
-                              ? 'bg-rose-500/5 hover:bg-rose-500/10 border-l-4 border-l-rose-500'
-                              : colStatus === 'slow'
-                                ? 'bg-amber-500/5 hover:bg-amber-500/10 border-l-4 border-l-amber-500'
-                                : 'hover:bg-bg-secondary/50 border-l-4 border-l-emerald-500/30'
-                          }`}
+                          className={`transition-colors ${colStatus === 'dead'
+                            ? 'bg-rose-500/5 hover:bg-rose-500/10 border-l-4 border-l-rose-500'
+                            : colStatus === 'slow'
+                              ? 'bg-amber-500/5 hover:bg-amber-500/10 border-l-4 border-l-amber-500'
+                              : 'hover:bg-bg-secondary/50 border-l-4 border-l-emerald-500/30'
+                            }`}
                         >
                           <td className="py-2.5 px-3">
                             <div className="flex items-center gap-2.5">
-                              <span 
+                              <span
                                 style={{ backgroundColor: cStyle.backgroundColor }}
                                 className={`w-4 h-4 rounded-full shadow-2xs shrink-0 ${cStyle.className}`}
                               />
@@ -1595,20 +2407,19 @@ export default function ProductsView({
                             </div>
                           </td>
 
-                          {productSizes.map((sz) => {
+                          {activeSizes.map((sz) => {
                             const qty = colStocks[sz] ?? 0;
                             const szCellSold = salesInfo?.getColorSizeSold(colName, sz) ?? 0;
                             return (
-                              <td 
-                                key={sz} 
+                              <td
+                                key={sz}
                                 className="py-2.5 px-2 text-center"
                               >
                                 <div className="flex flex-col items-center">
-                                  <span className={`font-mono font-bold text-xs ${
-                                    qty === 0 
-                                      ? 'text-text-muted/40 font-normal' 
-                                      : 'text-text-primary'
-                                  }`}>
+                                  <span className={`font-mono font-bold text-xs ${qty === 0
+                                    ? 'text-text-muted/40 font-normal'
+                                    : 'text-text-primary'
+                                    }`}>
                                     {qty}
                                   </span>
                                   {szCellSold > 0 && (
@@ -1622,23 +2433,21 @@ export default function ProductsView({
                           })}
 
                           <td className="py-2 px-3 text-right">
-                            <span className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-xs font-bold font-mono border ${
-                              totalPiecesForColor > 0 
-                                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20' 
-                                : 'bg-rose-500/15 text-rose-400 border-rose-500/20'
-                            }`}>
+                            <span className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-xs font-bold font-mono border ${totalPiecesForColor > 0
+                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20'
+                              : 'bg-rose-500/15 text-rose-400 border-rose-500/20'
+                              }`}>
                               {totalPiecesForColor}
                             </span>
                           </td>
 
                           <td className="py-2 px-3 text-center">
-                            <span className={`font-mono font-bold text-xs ${
-                              colSold === 0 
-                                ? 'text-rose-500' 
-                                : colSold <= 10 
-                                  ? 'text-amber-500' 
-                                  : 'text-emerald-500'
-                            }`}>
+                            <span className={`font-mono font-bold text-xs ${colSold === 0
+                              ? 'text-rose-500'
+                              : colSold <= 10
+                                ? 'text-amber-500'
+                                : 'text-emerald-500'
+                              }`}>
                               {colSold} Sold
                             </span>
                           </td>
@@ -1671,7 +2480,7 @@ export default function ProductsView({
                                 handleAddToChallan(p, {
                                   code: colorCode,
                                   grade: `${colorInfo.name} (${p.category || 'classic'})`,
-                                  size: productSizes[0] || '8x4'
+                                  size: activeSizes[0] || productSizes[0] || '8x4'
                                 });
                               }}
                               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/15 hover:bg-blue-600 text-blue-500 dark:text-blue-400 hover:text-white border border-blue-500/25 text-[0.68rem] font-bold cursor-pointer transition-all shadow-2xs"
@@ -1692,11 +2501,14 @@ export default function ProductsView({
                     <td className="py-2.5 px-3 font-semibold text-text-primary text-xs">
                       Total:
                     </td>
-                    {productSizes.map((sz) => {
-                      const szTotal = Object.keys(colorMatrix).reduce(
-                        (sum, c) => sum + (colorMatrix[c]?.[sz] ?? 0), 
+                    {activeSizes.map((sz) => {
+                      const matrixSum = displayedColors.reduce(
+                        (sum, c) => sum + (colorMatrix[c]?.[sz] ?? 0),
                         0
                       );
+                      const szTotal = colorFilterTerm
+                        ? matrixSum
+                        : Math.max(matrixSum, sizeTotalsMap[sz] ?? 0);
                       const szSold = salesInfo?.getSizeSold(sz) ?? 0;
                       return (
                         <td key={sz} className="py-2.5 px-2 text-center font-mono text-xs">
@@ -1706,7 +2518,9 @@ export default function ProductsView({
                       );
                     })}
                     <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
-                      {p.stock} {unitLabel}
+                      {(isDedicatedPage && (selectedDetailSize !== 'ALL' || colorFilterTerm))
+                        ? `${activeTotalPieces} ${unitLabel}`
+                        : `${p.stock} ${unitLabel}`}
                     </td>
                     <td className="py-2.5 px-3 text-center font-mono text-blue-400 text-xs">
                       {salesInfo?.totalSold ?? 0} Sold
@@ -1717,7 +2531,7 @@ export default function ProductsView({
                       </span>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
-                      ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
+                      ₹{(((isDedicatedPage && (selectedDetailSize !== 'ALL' || colorFilterTerm)) ? activeTotalPieces : p.stock) * p.unitPrice).toLocaleString('en-IN')}
                     </td>
                     <td className="py-2.5 px-3"></td>
                   </tr>
@@ -1741,7 +2555,7 @@ export default function ProductsView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-glass-border/30">
-                  {productSizes.map((sz) => {
+                  {displayedSizesList.map((sz) => {
                     const szStock = (p.sizeStocks && p.sizeStocks[sz] !== undefined)
                       ? p.sizeStocks[sz]
                       : Math.round(p.stock / Math.max(1, productSizes.length));
@@ -1750,15 +2564,14 @@ export default function ProductsView({
                     const szStatus = salesInfo?.getSizeStatus(sz) ?? 'dead';
 
                     return (
-                      <tr 
-                        key={sz} 
-                        className={`transition-colors ${
-                          szStatus === 'dead'
-                            ? 'bg-rose-500/5 hover:bg-rose-500/10 border-l-4 border-l-rose-500'
-                            : szStatus === 'slow'
-                              ? 'bg-amber-500/5 hover:bg-amber-500/10 border-l-4 border-l-amber-500'
-                              : 'hover:bg-bg-tertiary/40 border-l-4 border-l-emerald-500/30'
-                        }`}
+                      <tr
+                        key={sz}
+                        className={`transition-colors ${szStatus === 'dead'
+                          ? 'bg-rose-500/5 hover:bg-rose-500/10 border-l-4 border-l-rose-500'
+                          : szStatus === 'slow'
+                            ? 'bg-amber-500/5 hover:bg-amber-500/10 border-l-4 border-l-amber-500'
+                            : 'hover:bg-bg-tertiary/40 border-l-4 border-l-emerald-500/30'
+                          }`}
                       >
                         <td className="py-2.5 px-3 font-mono font-bold text-text-primary text-xs">
                           <div className="flex items-center gap-1.5">
@@ -1771,13 +2584,12 @@ export default function ProductsView({
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-center">
-                          <span className={`font-mono font-bold text-xs ${
-                            szSold === 0 
-                              ? 'text-rose-500' 
-                              : szSold <= 10 
-                                ? 'text-amber-500' 
-                                : 'text-emerald-500'
-                          }`}>
+                          <span className={`font-mono font-bold text-xs ${szSold === 0
+                            ? 'text-rose-500'
+                            : szSold <= 10
+                              ? 'text-amber-500'
+                              : 'text-emerald-500'
+                            }`}>
                             {szSold} {unitLabel} Sold
                           </span>
                         </td>
@@ -1909,7 +2721,17 @@ export default function ProductsView({
       {/* ============================================================== */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-center gap-2 min-w-0">
-          {selectedCategory ? (
+          {isProductDetailMode ? (
+            <button
+              onClick={handleBackToCategory}
+              className="glass-button p-1.5 sm:py-1.5 sm:px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold text-text-primary hover:bg-bg-tertiary cursor-pointer shrink-0"
+              title={`Back to ${selectedCategory || 'Category'}`}
+            >
+              <ArrowLeft size={15} />
+              <span className="hidden sm:inline">{selectedCategory || 'Back'}</span>
+              <span className="sm:hidden">Back</span>
+            </button>
+          ) : selectedCategory ? (
             <button
               onClick={handleBackToAllCategories}
               className="glass-button p-1.5 sm:py-1.5 sm:px-2.5 rounded-xl flex items-center gap-1.5 text-xs font-semibold text-text-primary hover:bg-bg-tertiary cursor-pointer shrink-0"
@@ -1926,27 +2748,72 @@ export default function ProductsView({
           )}
 
           <div className="flex flex-col min-w-0">
-            <h2 className="text-base sm:text-lg font-bold text-text-primary tracking-tight truncate flex items-center gap-2">
-              {selectedCategory ? (
-                <>
-                  <button 
+            {isProductDetailMode ? (
+              <>
+                <div className="flex items-center gap-1.5 text-[0.68rem] text-text-muted truncate">
+                  <button
                     onClick={handleBackToAllCategories}
-                    className="text-text-muted font-normal hover:text-text-primary hover:underline transition-colors cursor-pointer"
-                    title="Go back to All Categories"
+                    className="hover:text-text-primary hover:underline cursor-pointer"
                   >
-                    Categories /
+                    Categories
                   </button>
-                  <span>{selectedCategory}</span>
-                </>
-              ) : (
-                'Godown Products by Category'
-              )}
-            </h2>
-            <p className="text-[0.68rem] text-text-muted hidden sm:block truncate">
-              {selectedCategory 
-                ? `Available colors in circles, multiple board sizes, and current stock units.`
-                : 'Click any category card to view its products, available sizes, colors and stock units.'}
-            </p>
+                  <span>/</span>
+                  <button
+                    onClick={handleBackToCategory}
+                    className="hover:text-text-primary hover:underline cursor-pointer"
+                  >
+                    {selectedCategory || selectedProduct?.category}
+                  </button>
+                </div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-lg sm:text-xl font-extrabold text-text-primary tracking-tight truncate">
+                    {selectedProduct ? selectedProduct.name : 'Product Details'}
+                  </h2>
+                  {selectedProduct && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[0.68rem] font-mono font-semibold px-2 py-0.5 rounded-md bg-bg-tertiary text-text-secondary border border-glass-border">
+                        {selectedProduct.code}
+                      </span>
+                      {selectedProduct.thickness && getExistingThicknessesList(selectedProduct).map((th) => (
+                        <button
+                          key={th}
+                          type="button"
+                          onClick={handleOpenQuickAddThickness}
+                          className="text-[0.68rem] font-medium px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-500 border border-blue-500/20 hover:bg-blue-500/20 transition-colors cursor-pointer"
+                          title="Manage thickness"
+                        >
+                          {th}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 className="text-base sm:text-lg font-bold text-text-primary tracking-tight truncate flex items-center gap-2">
+                  {selectedCategory ? (
+                    <>
+                      <button
+                        onClick={handleBackToAllCategories}
+                        className="text-text-muted font-normal hover:text-text-primary hover:underline transition-colors cursor-pointer"
+                        title="Go back to All Categories"
+                      >
+                        Categories /
+                      </button>
+                      <span>{selectedCategory}</span>
+                    </>
+                  ) : (
+                    'Godown Products by Category'
+                  )}
+                </h2>
+                <p className="text-[0.68rem] text-text-muted hidden sm:block truncate">
+                  {selectedCategory
+                    ? `Click any product to open its dedicated page with colors, sizes, and stock details.`
+                    : 'Click any category card to view its products, available sizes, colors and stock units.'}
+                </p>
+              </>
+            )}
           </div>
         </div>
 
@@ -1955,39 +2822,69 @@ export default function ProductsView({
           <button
             type="button"
             onClick={() => setIsDeadFinderActive(prev => !prev)}
-            className={`glass-button text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-bold cursor-pointer transition-all shadow-xs border ${
-              isDeadFinderActive
-                ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700 shadow-rose-500/30 ring-2 ring-rose-500/30'
-                : 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:border-rose-500/50'
-            }`}
+            className={`glass-button text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-bold cursor-pointer transition-all shadow-xs border ${isDeadFinderActive
+              ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700 shadow-rose-500/30 ring-2 ring-rose-500/30'
+              : 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:border-rose-500/50'
+              }`}
             title="Toggle Dead & Slow Moving Stock Analysis"
           >
             <Flame size={15} className={isDeadFinderActive ? 'animate-bounce text-amber-300' : 'text-rose-500'} />
             <span>{isDeadFinderActive ? 'Dead Stock Mode: ON' : 'Find Dead Stock'}</span>
           </button>
 
-          {!selectedCategory && (
-            <button
-              type="button"
-              onClick={() => {
-                setCatError('');
-                setIsAddCategoryModalOpen(true);
-              }}
-              className="glass-button text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-semibold border border-glass-border hover:bg-white/10 text-text-primary cursor-pointer shadow-xs transition-colors"
-            >
-              <FolderPlus size={15} className="text-purple-400" />
-              <span>Add Category</span>
-            </button>
-          )}
+          {isProductDetailMode && selectedProduct ? (
+            <>
+              <button
+                type="button"
+                onClick={() => handleOuterAddToChallan(selectedProduct)}
+                className="glass-button primary text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer shadow-xs"
+              >
+                <Plus size={15} />
+                <span>Challan</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenEdit(selectedProduct)}
+                className="glass-button text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-semibold border border-glass-border hover:bg-white/10 text-text-primary cursor-pointer shadow-xs transition-colors"
+              >
+                <Edit3 size={14} />
+                <span>Edit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeletingProductId(selectedProduct.id)}
+                className="glass-button text-xs py-1.5 px-2.5 flex items-center gap-1 rounded-xl font-semibold border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 cursor-pointer shadow-xs transition-colors"
+                title="Delete Product"
+              >
+                <Trash2 size={14} />
+              </button>
+            </>
+          ) : (
+            <>
+              {!selectedCategory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatError('');
+                    setIsAddCategoryModalOpen(true);
+                  }}
+                  className="glass-button text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-semibold border border-glass-border hover:bg-white/10 text-text-primary cursor-pointer shadow-xs transition-colors"
+                >
+                  <FolderPlus size={15} className="text-purple-400" />
+                  <span>Add Category</span>
+                </button>
+              )}
 
-          <button
-            type="button"
-            onClick={() => handleOpenAdd()}
-            className="glass-button primary text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer shadow-xs"
-          >
-            <Plus size={15} />
-            <span>Add Product</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => handleOpenAdd()}
+                className="glass-button primary text-xs py-1.5 px-3 flex items-center gap-1.5 rounded-xl font-semibold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer shadow-xs"
+              >
+                <Plus size={15} />
+                <span>Add Product</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -1995,22 +2892,32 @@ export default function ProductsView({
       {/* TOP SUMMARY STATS BAR (4 Compact KPI Cards)                     */}
       {/* ============================================================== */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-        {/* Total Categories / Products */}
+        {/* Card 1: Categories / Products / Variants */}
         <div className="glass-panel p-3 rounded-xl flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
             <Layers size={17} />
           </div>
           <div className="flex flex-col min-w-0">
             <span className="text-[0.68rem] font-medium text-text-muted truncate">
-              {selectedCategory ? 'Products in Cat' : 'Categories'}
+              {isProductDetailMode
+                ? (categoryHasColors ? 'Colors / Sizes' : 'Available Sizes')
+                : selectedCategory ? 'Products in Cat' : 'Categories'}
             </span>
             <span className="text-base sm:text-lg font-bold text-text-primary leading-tight">
-              {selectedCategory ? filteredProducts.length : categoryStats.length}
+              {isProductDetailMode && selectedProduct
+                ? (() => {
+                  const szLen = (selectedProduct.sizes && selectedProduct.sizes.length > 0)
+                    ? selectedProduct.sizes.length
+                    : (selectedProduct.size ? selectedProduct.size.split(',').map(s => s.trim()).filter(Boolean).length : 0);
+                  const colLen = (selectedProduct.colors || []).length;
+                  return categoryHasColors ? `${colLen}C • ${szLen}S` : `${szLen} Sizes`;
+                })()
+                : selectedCategory ? filteredProducts.length : categoryStats.length}
             </span>
           </div>
         </div>
 
-        {/* Total Godown Units */}
+        {/* Card 2: Total Stock Units */}
         <div className="glass-panel p-3 rounded-xl flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
             <Boxes size={17} />
@@ -2020,31 +2927,35 @@ export default function ProductsView({
               Total Stock Units
             </span>
             <span className="text-base sm:text-lg font-bold text-emerald-600 dark:text-emerald-400 leading-tight">
-              {selectedCategory 
-                ? filteredProducts.reduce((sum, p) => sum + (p.stock || 0), 0).toLocaleString('en-IN')
-                : totalGodownUnits.toLocaleString('en-IN')}
+              {isProductDetailMode && selectedProduct
+                ? `${(selectedProduct.stock || 0).toLocaleString('en-IN')} ${selectedProduct.unit || 'Units'}`
+                : selectedCategory
+                  ? filteredProducts.reduce((sum, p) => sum + (p.stock || 0), 0).toLocaleString('en-IN')
+                  : totalGodownUnits.toLocaleString('en-IN')}
             </span>
           </div>
         </div>
 
-        {/* Low Stock Alerts */}
+        {/* Card 3: Low Stock Alerts / Unit Price */}
         <div className="glass-panel p-3 rounded-xl flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-            <AlertTriangle size={17} />
+            {isProductDetailMode ? <Package size={17} /> : <AlertTriangle size={17} />}
           </div>
           <div className="flex flex-col min-w-0">
             <span className="text-[0.68rem] font-medium text-amber-600 dark:text-amber-400 truncate">
-              Low Stock Alerts
+              {isProductDetailMode ? 'Unit Price' : 'Low Stock Alerts'}
             </span>
             <span className="text-base sm:text-lg font-bold text-amber-600 dark:text-amber-400 leading-tight">
-              {selectedCategory 
-                ? filteredProducts.filter(p => p.stock > 0 && p.stock <= p.minStock).length
-                : lowStockCount}
+              {isProductDetailMode && selectedProduct
+                ? `₹${(selectedProduct.unitPrice || 0).toLocaleString('en-IN')}`
+                : selectedCategory
+                  ? filteredProducts.filter(p => p.stock > 0 && p.stock <= p.minStock).length
+                  : lowStockCount}
             </span>
           </div>
         </div>
 
-        {/* Total Inventory Value */}
+        {/* Card 4: Total Inventory Value */}
         <div className="glass-panel p-3 rounded-xl flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-purple-500/15 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
             <DollarSign size={17} />
@@ -2054,9 +2965,11 @@ export default function ProductsView({
               Total Stock Value
             </span>
             <span className="text-base sm:text-lg font-bold text-purple-600 dark:text-purple-400 leading-tight">
-              ₹{(selectedCategory 
-                ? filteredProducts.reduce((sum, p) => sum + ((p.stock || 0) * (p.unitPrice || 0)), 0)
-                : totalInventoryValue).toLocaleString('en-IN')}
+              ₹{(isProductDetailMode && selectedProduct
+                ? (selectedProduct.stock || 0) * (selectedProduct.unitPrice || 0)
+                : selectedCategory
+                  ? filteredProducts.reduce((sum, p) => sum + ((p.stock || 0) * (p.unitPrice || 0)), 0)
+                  : totalInventoryValue).toLocaleString('en-IN')}
             </span>
           </div>
         </div>
@@ -2065,7 +2978,7 @@ export default function ProductsView({
       {/* ============================================================== */}
       {/* VIEW 1: CATEGORY CARDS GRID (When no category is selected)      */}
       {/* ============================================================== */}
-      {!selectedCategory && (
+      {!selectedCategory && !isProductDetailMode && (
         <div className="flex flex-col gap-3">
           {/* Dead Stock Analysis Banner for All Categories */}
           {isDeadFinderActive && (
@@ -2247,7 +3160,7 @@ export default function ProductsView({
                             const colStyle = getColorStyle(col);
                             return (
                               <div key={col} className="group/c relative flex items-center">
-                                <span 
+                                <span
                                   style={{ backgroundColor: colStyle.backgroundColor }}
                                   className={`w-3 h-3 sm:w-4 sm:h-4 rounded-full shadow-2xs cursor-pointer transition-transform group-hover/c:scale-125 ${colStyle.className}`}
                                   title={col}
@@ -2340,7 +3253,7 @@ export default function ProductsView({
       {/* ============================================================== */}
       {/* VIEW 2: PRODUCTS TABLE (Inside Selected Category)              */}
       {/* ============================================================== */}
-      {selectedCategory && (
+      {selectedCategory && !isProductDetailMode && (
         <div className="flex flex-col gap-3">
           {/* Controls: Search + Stock Status Filters */}
           <div className="glass-panel p-2 sm:p-2.5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
@@ -2355,7 +3268,7 @@ export default function ProductsView({
                 className="glass-input !pl-9 pr-8 py-1.5 text-xs w-full rounded-lg"
               />
               {searchTerm && (
-                <button 
+                <button
                   onClick={() => setSearchTerm('')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary"
                 >
@@ -2370,41 +3283,37 @@ export default function ProductsView({
               <div className="inline-flex rounded-lg bg-bg-tertiary border border-glass-border p-0.5 text-xs">
                 <button
                   onClick={() => setStockFilter('All')}
-                  className={`px-2 py-1 rounded-md text-[0.68rem] font-medium transition-colors cursor-pointer ${
-                    stockFilter === 'All'
-                      ? 'bg-glass-bg text-text-primary border border-glass-border shadow-xs font-semibold'
-                      : 'text-text-muted hover:text-text-primary'
-                  }`}
+                  className={`px-2 py-1 rounded-md text-[0.68rem] font-medium transition-colors cursor-pointer ${stockFilter === 'All'
+                    ? 'bg-glass-bg text-text-primary border border-glass-border shadow-xs font-semibold'
+                    : 'text-text-muted hover:text-text-primary'
+                    }`}
                 >
                   All ({filteredProducts.length})
                 </button>
                 <button
                   onClick={() => setStockFilter('in_stock')}
-                  className={`px-2 py-1 rounded-md text-[0.68rem] font-medium transition-colors cursor-pointer ${
-                    stockFilter === 'in_stock'
-                      ? 'bg-glass-bg text-emerald-600 dark:text-emerald-400 border border-glass-border shadow-xs font-semibold'
-                      : 'text-text-muted hover:text-text-primary'
-                  }`}
+                  className={`px-2 py-1 rounded-md text-[0.68rem] font-medium transition-colors cursor-pointer ${stockFilter === 'in_stock'
+                    ? 'bg-glass-bg text-emerald-600 dark:text-emerald-400 border border-glass-border shadow-xs font-semibold'
+                    : 'text-text-muted hover:text-text-primary'
+                    }`}
                 >
                   In Stock
                 </button>
                 <button
                   onClick={() => setStockFilter('low_stock')}
-                  className={`px-2 py-1 rounded-md text-[0.68rem] font-medium transition-colors cursor-pointer ${
-                    stockFilter === 'low_stock'
-                      ? 'bg-glass-bg text-amber-600 dark:text-amber-400 border border-glass-border shadow-xs font-semibold'
-                      : 'text-text-muted hover:text-text-primary'
-                  }`}
+                  className={`px-2 py-1 rounded-md text-[0.68rem] font-medium transition-colors cursor-pointer ${stockFilter === 'low_stock'
+                    ? 'bg-glass-bg text-amber-600 dark:text-amber-400 border border-glass-border shadow-xs font-semibold'
+                    : 'text-text-muted hover:text-text-primary'
+                    }`}
                 >
                   Low Stock
                 </button>
                 <button
                   onClick={() => setStockFilter('out_of_stock')}
-                  className={`px-2 py-1 rounded-md text-[0.68rem] font-medium transition-colors cursor-pointer ${
-                    stockFilter === 'out_of_stock'
-                      ? 'bg-glass-bg text-rose-600 dark:text-rose-400 border border-glass-border shadow-xs font-semibold'
-                      : 'text-text-muted hover:text-text-primary'
-                  }`}
+                  className={`px-2 py-1 rounded-md text-[0.68rem] font-medium transition-colors cursor-pointer ${stockFilter === 'out_of_stock'
+                    ? 'bg-glass-bg text-rose-600 dark:text-rose-400 border border-glass-border shadow-xs font-semibold'
+                    : 'text-text-muted hover:text-text-primary'
+                    }`}
                 >
                   Out of Stock
                 </button>
@@ -2414,11 +3323,10 @@ export default function ProductsView({
               <button
                 type="button"
                 onClick={() => setIsDeadFinderActive(prev => !prev)}
-                className={`px-2.5 py-1 rounded-lg text-[0.68rem] font-bold transition-all cursor-pointer flex items-center gap-1 border shadow-xs ${
-                  isDeadFinderActive
-                    ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700 shadow-rose-500/30 ring-2 ring-rose-500/30'
-                    : 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/30'
-                }`}
+                className={`px-2.5 py-1 rounded-lg text-[0.68rem] font-bold transition-all cursor-pointer flex items-center gap-1 border shadow-xs ${isDeadFinderActive
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700 shadow-rose-500/30 ring-2 ring-rose-500/30'
+                  : 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                  }`}
                 title="Highlight dead & slow moving products based on dispatches"
               >
                 <Flame size={12} className={isDeadFinderActive ? 'animate-bounce text-amber-300' : 'text-rose-500'} />
@@ -2469,13 +3377,12 @@ export default function ProductsView({
               {/* Color Legend and Filter Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-glass-border/40">
                 {/* Red: Dead Stock */}
-                <div 
+                <div
                   onClick={() => setDeadSubFilter(deadSubFilter === 'dead_only' ? 'all' : 'dead_only')}
-                  className={`p-2 rounded-lg border transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                    deadSubFilter === 'dead_only' 
-                      ? 'bg-rose-500/25 border-rose-500 ring-2 ring-rose-500/40 shadow-xs' 
-                      : 'bg-rose-500/15 border-rose-500/30 hover:bg-rose-500/20'
-                  }`}
+                  className={`p-2 rounded-lg border transition-all cursor-pointer flex items-center justify-between gap-2 ${deadSubFilter === 'dead_only'
+                    ? 'bg-rose-500/25 border-rose-500 ring-2 ring-rose-500/40 shadow-xs'
+                    : 'bg-rose-500/15 border-rose-500/30 hover:bg-rose-500/20'
+                    }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="w-3.5 h-3.5 rounded-full bg-rose-500 shrink-0 shadow-xs" />
@@ -2494,13 +3401,12 @@ export default function ProductsView({
                 </div>
 
                 {/* Orange: Slow Moving */}
-                <div 
+                <div
                   onClick={() => setDeadSubFilter(deadSubFilter === 'slow_only' ? 'all' : 'slow_only')}
-                  className={`p-2 rounded-lg border transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                    deadSubFilter === 'slow_only' 
-                      ? 'bg-amber-500/25 border-amber-500 ring-2 ring-amber-500/40 shadow-xs' 
-                      : 'bg-amber-500/15 border-amber-500/30 hover:bg-amber-500/20'
-                  }`}
+                  className={`p-2 rounded-lg border transition-all cursor-pointer flex items-center justify-between gap-2 ${deadSubFilter === 'slow_only'
+                    ? 'bg-amber-500/25 border-amber-500 ring-2 ring-amber-500/40 shadow-xs'
+                    : 'bg-amber-500/15 border-amber-500/30 hover:bg-amber-500/20'
+                    }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="w-3.5 h-3.5 rounded-full bg-amber-500 shrink-0 shadow-xs" />
@@ -2519,13 +3425,12 @@ export default function ProductsView({
                 </div>
 
                 {/* Reset / All */}
-                <div 
+                <div
                   onClick={() => setDeadSubFilter('all')}
-                  className={`p-2 rounded-lg border transition-all cursor-pointer flex items-center justify-between gap-2 ${
-                    deadSubFilter === 'all' 
-                      ? 'bg-blue-500/20 border-blue-500 ring-2 ring-blue-500/40 shadow-xs' 
-                      : 'bg-bg-tertiary/70 border-glass-border hover:bg-bg-tertiary'
-                  }`}
+                  className={`p-2 rounded-lg border transition-all cursor-pointer flex items-center justify-between gap-2 ${deadSubFilter === 'all'
+                    ? 'bg-blue-500/20 border-blue-500 ring-2 ring-blue-500/40 shadow-xs'
+                    : 'bg-bg-tertiary/70 border-glass-border hover:bg-bg-tertiary'
+                    }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 shrink-0 shadow-xs" />
@@ -2584,14 +3489,11 @@ export default function ProductsView({
                       const unitLabel = p.unit || 'Units';
 
                       // Extract sizes list
-                      const productSizes = (p.sizes && p.sizes.length > 0) 
-                        ? p.sizes 
+                      const productSizes = (p.sizes && p.sizes.length > 0)
+                        ? p.sizes
                         : (p.size ? p.size.split(',').map(s => s.trim()).filter(Boolean) : []);
 
                       const productColors = p.colors || [];
-                      const isExpanded = Boolean(
-                        expandedProductId && (expandedProductId === p.id || (p.code && expandedProductId === p.code))
-                      );
 
                       const salesInfo = productSalesMap.get(p.id) || defaultProductSalesMetric;
 
@@ -2601,282 +3503,252 @@ export default function ProductsView({
                           : salesInfo.status === 'slow'
                             ? 'bg-amber-500/15 dark:bg-amber-950/40 hover:bg-amber-500/25 border-l-4 border-l-amber-500 text-amber-950 dark:text-amber-100'
                             : 'bg-emerald-500/5 dark:bg-emerald-950/20 hover:bg-emerald-500/10 border-l-4 border-l-emerald-500'
-                        : (isExpanded ? 'bg-blue-500/10 dark:bg-blue-500/15' : 'hover:bg-bg-tertiary/60');
+                        : 'hover:bg-bg-tertiary/60';
 
                       return (
-                        <React.Fragment key={p.id || p.code}>
-                          <tr 
-                            onClick={() => setExpandedProductId(isExpanded ? null : (p.code || p.id))}
-                            className={`cursor-pointer transition-colors border-b border-glass-border/40 select-none ${deadRowClass}`}
-                          >
-                            {/* Name & SKU with Expand Chevron */}
-                            <td className="py-3 px-3">
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setExpandedProductId(isExpanded ? null : (p.code || p.id));
-                                  }}
-                                  className="p-1 rounded-md text-text-muted hover:text-blue-500 hover:bg-blue-500/10 transition-colors"
-                                  title={isExpanded ? "Collapse Details" : "Expand Size & Pieces Details"}
-                                >
-                                  <ChevronDown 
-                                    size={15} 
-                                    className={`transition-transform duration-200 ${isExpanded ? 'rotate-180 text-blue-500' : ''}`} 
-                                  />
-                                </button>
-                                <div className="flex flex-col">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className="font-semibold text-text-primary text-xs hover:text-blue-500 transition-colors">
-                                      {p.name}
-                                    </span>
-                                    {isDeadFinderActive && (
-                                      salesInfo.status === 'dead' ? (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-rose-500 text-white shadow-xs">
-                                          <AlertOctagon size={10} />
-                                          <span>Dead Stock (0 Sold)</span>
-                                        </span>
-                                      ) : salesInfo.status === 'slow' ? (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-amber-500 text-amber-950 shadow-xs">
-                                          <TrendingDown size={10} />
-                                          <span>Slow Moving ({salesInfo.totalSold} Sold)</span>
-                                        </span>
-                                      ) : (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                                          <TrendingUp size={10} />
-                                          <span>Active ({salesInfo.totalSold} Sold)</span>
-                                        </span>
-                                      )
-                                    )}
-                                  </div>
-                                  <div className="flex items-center gap-1.5 mt-0.5">
-                                    <span className="text-[0.65rem] font-mono text-text-muted">{p.code}</span>
-                                    <span className="text-[0.6rem] px-1.5 py-0.2 rounded bg-bg-secondary text-text-muted font-medium border border-glass-border/50">
-                                      {productSizes.length} {productSizes.length === 1 ? 'Size' : 'Sizes'}
-                                    </span>
-                                    {isDeadFinderActive && salesInfo.challanCount > 0 && (
-                                      <span className="text-[0.6rem] text-text-muted font-medium">
-                                        • {salesInfo.challanCount} {salesInfo.challanCount === 1 ? 'Challan' : 'Challans'}
+                        <tr
+                          key={p.id || p.code}
+                          onClick={() => handleOpenProductDetail(p)}
+                          className={`cursor-pointer transition-colors border-b border-glass-border/40 select-none group ${deadRowClass}`}
+                          title={`Open ${p.name} details`}
+                        >
+                          {/* Name & SKU */}
+                          <td className="py-3 px-3">
+                            <div className="flex items-center gap-2.5">
+                              <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-500 group-hover:bg-blue-500 group-hover:text-white transition-colors shrink-0">
+                                <ChevronRight size={14} />
+                              </div>
+                              <div className="flex flex-col">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-semibold text-text-primary text-xs group-hover:text-blue-500 transition-colors">
+                                    {p.name}
+                                  </span>
+                                  {isDeadFinderActive && (
+                                    salesInfo.status === 'dead' ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-rose-500 text-white shadow-xs">
+                                        <AlertOctagon size={10} />
+                                        <span>Dead Stock (0 Sold)</span>
                                       </span>
-                                    )}
-                                  </div>
+                                    ) : salesInfo.status === 'slow' ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-amber-500 text-amber-950 shadow-xs">
+                                        <TrendingDown size={10} />
+                                        <span>Slow Moving ({salesInfo.totalSold} Sold)</span>
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                                        <TrendingUp size={10} />
+                                        <span>Active ({salesInfo.totalSold} Sold)</span>
+                                      </span>
+                                    )
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 mt-0.5">
+                                  <span className="text-[0.65rem] font-mono text-text-muted">{p.code}</span>
+                                  <span className="text-[0.6rem] px-1.5 py-0.2 rounded bg-bg-secondary text-text-muted font-medium border border-glass-border/50">
+                                    {productSizes.length} {productSizes.length === 1 ? 'Size' : 'Sizes'}
+                                  </span>
+                                  {isDeadFinderActive && salesInfo.challanCount > 0 && (
+                                    <span className="text-[0.6rem] text-text-muted font-medium">
+                                      • {salesInfo.challanCount} {salesInfo.challanCount === 1 ? 'Challan' : 'Challans'}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
-                            </td>
+                            </div>
+                          </td>
 
-                            {/* Available Colors as CIRCLES ONLY */}
-                            {categoryHasColors && (
-                              <td className="py-3 px-3">
-                                {productColors.length > 0 ? (
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    {productColors.map((colorName, cIdx) => {
-                                      const colStyle = getColorStyle(colorName);
-                                      const colInfo = parseColorAndCode(colorName);
-                                      const shadeCode = colInfo.code || `SH-${String(cIdx + 1).padStart(2, '0')}`;
-                                      const colSold = salesInfo.getColorSold ? salesInfo.getColorSold(colorName) : 0;
-                                      const colStatus = salesInfo.getColorStatus ? salesInfo.getColorStatus(colorName) : 'dead';
-                                      return (
-                                        <div 
-                                          key={colorName} 
-                                          className="group/tip relative flex items-center"
-                                        >
-                                          {/* Circle Swatch */}
-                                          <span 
-                                            style={{ backgroundColor: colStyle.backgroundColor }}
-                                            className={`w-5 h-5 rounded-full shadow-xs cursor-pointer transition-transform hover:scale-125 ${colStyle.className} ${
-                                              isDeadFinderActive
-                                                ? colStatus === 'dead'
-                                                  ? 'ring-2 ring-rose-500 ring-offset-1'
-                                                  : colStatus === 'slow'
-                                                    ? 'ring-2 ring-amber-500 ring-offset-1'
-                                                    : 'ring-2 ring-emerald-500 ring-offset-1'
-                                                : ''
-                                            }`}
-                                          />
-                                          {/* Tooltip on Hover */}
-                                          <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover/tip:block px-2 py-0.5 text-[0.62rem] font-semibold text-white bg-slate-900 dark:bg-slate-800 rounded shadow-md whitespace-nowrap z-30 pointer-events-none border border-slate-700">
-                                            {colInfo.name} ({shadeCode})
-                                            {isDeadFinderActive && (
-                                              <span className="block text-[0.55rem] font-mono font-normal">
-                                                {colSold} sold • {colStatus.toUpperCase()}
-                                              </span>
-                                            )}
-                                          </span>
-                                        </div>
-                                      );
-                                    })}
-                                    <span className="text-[0.65rem] text-text-muted font-medium ml-1">
-                                      ({productColors.length})
-                                    </span>
-                                  </div>
-                                ) : (
-                                  <div className="flex items-center gap-1.5 text-text-muted">
-                                    <span className="w-4 h-4 rounded-full bg-slate-300 dark:bg-slate-700 border border-glass-border inline-block" />
-                                    <span className="text-[0.65rem]">Standard</span>
-                                  </div>
-                                )}
-                              </td>
-                            )}
-
-                            {/* Available Sizes (Multiple sizes chip tags) (if category tracks sizes) */}
-                            {categoryHasSizes && (
-                              <td className="py-3 px-3">
-                                <div className="flex flex-col gap-1">
-                                  {productSizes.length > 0 ? (
-                                    <div className="flex items-center gap-1 flex-wrap">
-                                      {productSizes.map((sizeStr) => {
-                                        const szSold = salesInfo.getSizeSold ? salesInfo.getSizeSold(sizeStr) : 0;
-                                        const szStatus = salesInfo.getSizeStatus ? salesInfo.getSizeStatus(sizeStr) : 'dead';
-                                        return (
-                                          <span 
-                                            key={sizeStr}
-                                            className={`px-2 py-0.5 rounded-md font-mono text-[0.68rem] font-bold shadow-2xs inline-flex items-center gap-1 border transition-all ${
-                                              isDeadFinderActive
-                                                ? szStatus === 'dead'
-                                                  ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40 ring-1 ring-rose-500/30'
-                                                  : szStatus === 'slow'
-                                                    ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40'
-                                                    : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                                                : 'bg-bg-tertiary border-glass-border text-text-primary'
-                                            }`}
-                                            title={isDeadFinderActive ? `${sizeStr}: ${szSold} Sold (${szStatus.toUpperCase()})` : sizeStr}
-                                          >
-                                            <span>{sizeStr}</span>
-                                            {isDeadFinderActive && (
-                                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                                szStatus === 'dead' ? 'bg-rose-500 animate-pulse' : szStatus === 'slow' ? 'bg-amber-500' : 'bg-emerald-500'
-                                              }`} />
-                                            )}
-                                          </span>
-                                        );
-                                      })}
-                                    </div>
-                                  ) : (
-                                    <span className="text-[0.68rem] text-text-muted font-mono">Standard</span>
-                                  )}
-
-                                  {p.thickness && (
-                                    <span className="text-[0.62rem] text-text-muted font-mono">
-                                      Thickness: {p.thickness}
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                            )}
-
-                            {/* Available Stock Units */}
+                          {/* Available Colors as CIRCLES ONLY */}
+                          {categoryHasColors && (
                             <td className="py-3 px-3">
-                              <div className="flex flex-col gap-0.5">
-                                <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[0.7rem] font-bold border ${stockBadgeClass}`}>
-                                  <span className={`w-1.5 h-1.5 rounded-full ${stockDotClass}`} />
-                                  <span>{p.stock.toLocaleString('en-IN')} {unitLabel}</span>
-                                </span>
-                                {isDeadFinderActive && (
-                                  salesInfo.status === 'dead' ? (
-                                    <span className="text-[0.6rem] font-semibold text-rose-600 dark:text-rose-400 pl-1">
-                                      Zero Dispatches
-                                    </span>
-                                  ) : salesInfo.status === 'slow' ? (
-                                    <span className="text-[0.6rem] font-medium text-amber-600 dark:text-amber-400 pl-1">
-                                      {salesInfo.totalSold} PC Dispatched
-                                    </span>
-                                  ) : (
-                                    <span className="text-[0.6rem] font-medium text-emerald-600 dark:text-emerald-400 pl-1">
-                                      {salesInfo.totalSold} PC Dispatched
-                                    </span>
-                                  )
-                                )}
-                              </div>
-                            </td>
-
-                            {/* Unit Price */}
-                            <td className="py-3 px-3 font-semibold text-text-primary">
-                              ₹{p.unitPrice.toLocaleString('en-IN')}
-                            </td>
-
-                            {/* Total Value */}
-                            <td className="py-3 px-3 font-mono font-medium text-text-secondary">
-                              {isDeadFinderActive && salesInfo.status === 'dead' ? (
-                                <div className="flex flex-col">
-                                  <span className="font-mono font-bold text-rose-600 dark:text-rose-400 text-xs">
-                                    ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
-                                  </span>
-                                  <span className="text-[0.58rem] font-bold text-rose-500 uppercase tracking-wider font-sans">
-                                    Locked Capital
-                                  </span>
-                                </div>
-                              ) : isDeadFinderActive && salesInfo.status === 'slow' ? (
-                                <div className="flex flex-col">
-                                  <span className="font-mono font-bold text-amber-600 dark:text-amber-400 text-xs">
-                                    ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
-                                  </span>
-                                  <span className="text-[0.58rem] font-semibold text-amber-500 uppercase tracking-wider font-sans">
-                                    Slow Moving
+                              {productColors.length > 0 ? (
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {productColors.map((colorName, cIdx) => {
+                                    const colStyle = getColorStyle(colorName);
+                                    const colInfo = parseColorAndCode(colorName);
+                                    const shadeCode = colInfo.code || `SH-${String(cIdx + 1).padStart(2, '0')}`;
+                                    const colSold = salesInfo.getColorSold ? salesInfo.getColorSold(colorName) : 0;
+                                    const colStatus = salesInfo.getColorStatus ? salesInfo.getColorStatus(colorName) : 'dead';
+                                    return (
+                                      <div
+                                        key={colorName}
+                                        className="group/tip relative flex items-center"
+                                      >
+                                        {/* Circle Swatch */}
+                                        <span
+                                          style={{ backgroundColor: colStyle.backgroundColor }}
+                                          className={`w-5 h-5 rounded-full shadow-xs cursor-pointer transition-transform hover:scale-125 ${colStyle.className} ${isDeadFinderActive
+                                            ? colStatus === 'dead'
+                                              ? 'ring-2 ring-rose-500 ring-offset-1'
+                                              : colStatus === 'slow'
+                                                ? 'ring-2 ring-amber-500 ring-offset-1'
+                                                : 'ring-2 ring-emerald-500 ring-offset-1'
+                                            : ''
+                                            }`}
+                                        />
+                                        {/* Tooltip on Hover */}
+                                        <span className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 hidden group-hover/tip:block px-2 py-0.5 text-[0.62rem] font-semibold text-white bg-slate-900 dark:bg-slate-800 rounded shadow-md whitespace-nowrap z-30 pointer-events-none border border-slate-700">
+                                          {colInfo.name} ({shadeCode})
+                                          {isDeadFinderActive && (
+                                            <span className="block text-[0.55rem] font-mono font-normal">
+                                              {colSold} sold • {colStatus.toUpperCase()}
+                                            </span>
+                                          )}
+                                        </span>
+                                      </div>
+                                    );
+                                  })}
+                                  <span className="text-[0.65rem] text-text-muted font-medium ml-1">
+                                    ({productColors.length})
                                   </span>
                                 </div>
                               ) : (
-                                <span>₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}</span>
+                                <div className="flex items-center gap-1.5 text-text-muted">
+                                  <span className="w-4 h-4 rounded-full bg-slate-300 dark:bg-slate-700 border border-glass-border inline-block" />
+                                  <span className="text-[0.65rem]">Standard</span>
+                                </div>
                               )}
                             </td>
+                          )}
 
-                            {/* Actions */}
-                            <td className="py-3 px-3 text-right">
-                              <div className="flex items-center justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleOuterAddToChallan(p);
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600/10 hover:bg-blue-600 text-blue-500 hover:text-white border border-blue-500/20 text-xs font-bold transition-all cursor-pointer shadow-2xs mr-1"
-                                  title={`Add ${p.name} to Challan`}
-                                >
-                                  <Plus size={13} />
-                                  <span>Challan</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleOpenEdit(p);
-                                  }}
-                                  className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
-                                  title="Edit Product"
-                                >
-                                  <Edit3 size={14} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setDeletingProductId(p.id);
-                                  }}
-                                  className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors"
-                                  title="Delete Product"
-                                >
-                                  <Trash2 size={14} />
-                                </button>
+                          {/* Available Sizes (Multiple sizes chip tags) (if category tracks sizes) */}
+                          {categoryHasSizes && (
+                            <td className="py-3 px-3">
+                              <div className="flex flex-col gap-1">
+                                {productSizes.length > 0 ? (
+                                  <div className="flex items-center gap-1 flex-wrap">
+                                    {productSizes.map((sizeStr) => {
+                                      const szSold = salesInfo.getSizeSold ? salesInfo.getSizeSold(sizeStr) : 0;
+                                      const szStatus = salesInfo.getSizeStatus ? salesInfo.getSizeStatus(sizeStr) : 'dead';
+                                      return (
+                                        <span
+                                          key={sizeStr}
+                                          className={`px-2 py-0.5 rounded-md font-mono text-[0.68rem] font-bold shadow-2xs inline-flex items-center gap-1 border transition-all ${isDeadFinderActive
+                                            ? szStatus === 'dead'
+                                              ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40 ring-1 ring-rose-500/30'
+                                              : szStatus === 'slow'
+                                                ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40'
+                                                : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                            : 'bg-bg-tertiary border-glass-border text-text-primary'
+                                            }`}
+                                          title={isDeadFinderActive ? `${sizeStr}: ${szSold} Sold (${szStatus.toUpperCase()})` : sizeStr}
+                                        >
+                                          <span>{sizeStr}</span>
+                                          {isDeadFinderActive && (
+                                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${szStatus === 'dead' ? 'bg-rose-500 animate-pulse' : szStatus === 'slow' ? 'bg-amber-500' : 'bg-emerald-500'
+                                              }`} />
+                                          )}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                ) : (
+                                  <span className="text-[0.68rem] text-text-muted font-mono">Standard</span>
+                                )}
+
+                                {p.thickness && (
+                                  <span className="text-[0.62rem] text-text-muted font-mono">
+                                    Thickness: {p.thickness}
+                                  </span>
+                                )}
                               </div>
                             </td>
-                          </tr>
-
-                          {/* EXPANDED ROW ACCORDION: Size-wise Piece Breakdown */}
-                          {isExpanded && (
-                            <tr 
-                              onClick={(e) => e.stopPropagation()}
-                              className="bg-gradient-to-b from-blue-500/5 via-bg-secondary/80 to-bg-secondary/90 border-b border-glass-border"
-                            >
-                              <td 
-                                onClick={(e) => e.stopPropagation()}
-                                colSpan={5 + (categoryHasColors ? 1 : 0) + (categoryHasSizes ? 1 : 0)} 
-                                className="p-3 sm:p-4"
-                              >
-                                {renderBreakdownContent(p)}
-                              </td>
-                            </tr>
                           )}
-                        </React.Fragment>
+
+                          {/* Available Stock Units */}
+                          <td className="py-3 px-3">
+                            <div className="flex flex-col gap-0.5">
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[0.7rem] font-bold border ${stockBadgeClass}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${stockDotClass}`} />
+                                <span>{p.stock.toLocaleString('en-IN')} {unitLabel}</span>
+                              </span>
+                              {isDeadFinderActive && (
+                                salesInfo.status === 'dead' ? (
+                                  <span className="text-[0.6rem] font-semibold text-rose-600 dark:text-rose-400 pl-1">
+                                    Zero Dispatches
+                                  </span>
+                                ) : salesInfo.status === 'slow' ? (
+                                  <span className="text-[0.6rem] font-medium text-amber-600 dark:text-amber-400 pl-1">
+                                    {salesInfo.totalSold} PC Dispatched
+                                  </span>
+                                ) : (
+                                  <span className="text-[0.6rem] font-medium text-emerald-600 dark:text-emerald-400 pl-1">
+                                    {salesInfo.totalSold} PC Dispatched
+                                  </span>
+                                )
+                              )}
+                            </div>
+                          </td>
+
+                          {/* Unit Price */}
+                          <td className="py-3 px-3 font-semibold text-text-primary">
+                            ₹{p.unitPrice.toLocaleString('en-IN')}
+                          </td>
+
+                          {/* Total Value */}
+                          <td className="py-3 px-3 font-mono font-medium text-text-secondary">
+                            {isDeadFinderActive && salesInfo.status === 'dead' ? (
+                              <div className="flex flex-col">
+                                <span className="font-mono font-bold text-rose-600 dark:text-rose-400 text-xs">
+                                  ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
+                                </span>
+                                <span className="text-[0.58rem] font-bold text-rose-500 uppercase tracking-wider font-sans">
+                                  Locked Capital
+                                </span>
+                              </div>
+                            ) : isDeadFinderActive && salesInfo.status === 'slow' ? (
+                              <div className="flex flex-col">
+                                <span className="font-mono font-bold text-amber-600 dark:text-amber-400 text-xs">
+                                  ₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}
+                                </span>
+                                <span className="text-[0.58rem] font-semibold text-amber-500 uppercase tracking-wider font-sans">
+                                  Slow Moving
+                                </span>
+                              </div>
+                            ) : (
+                              <span>₹{(p.stock * p.unitPrice).toLocaleString('en-IN')}</span>
+                            )}
+                          </td>
+
+                          {/* Actions */}
+                          <td className="py-3 px-3 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOuterAddToChallan(p);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600/10 hover:bg-blue-600 text-blue-500 hover:text-white border border-blue-500/20 text-xs font-bold transition-all cursor-pointer shadow-2xs mr-1"
+                                title={`Add ${p.name} to Challan`}
+                              >
+                                <Plus size={13} />
+                                <span>Challan</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenEdit(p);
+                                }}
+                                className="p-1.5 rounded-lg text-text-muted hover:text-blue-500 hover:bg-blue-500/10 cursor-pointer transition-colors"
+                                title="Edit Product"
+                              >
+                                <Edit3 size={14} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setDeletingProductId(p.id);
+                                }}
+                                className="p-1.5 rounded-lg text-text-muted hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-colors"
+                                title="Delete Product"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
                       );
                     })
                   )}
@@ -2892,9 +3764,6 @@ export default function ProductsView({
                 </div>
               ) : (
                 filteredProducts.map((p) => {
-                  const isExpanded = Boolean(
-                    expandedProductId && (expandedProductId === p.id || (p.code && expandedProductId === p.code))
-                  );
                   const isOut = p.stock === 0;
                   const isLow = p.stock > 0 && p.stock <= p.minStock;
                   const stockBadgeClass = isOut
@@ -2923,27 +3792,17 @@ export default function ProductsView({
 
                   return (
                     <div key={p.id || p.code} className={`flex flex-col transition-colors ${mobileDeadCardClass}`}>
-                      {/* Mobile Card Header */}
-                      <div 
-                        onClick={() => setExpandedProductId(isExpanded ? null : (p.code || p.id))}
+                      {/* Mobile Card */}
+                      <div
+                        onClick={() => handleOpenProductDetail(p)}
                         className="p-3 sm:p-3.5 flex flex-col gap-2 cursor-pointer hover:bg-bg-tertiary/20 select-none"
                       >
                         {/* Top: Name, Code & Actions */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-start gap-2 min-w-0">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setExpandedProductId(isExpanded ? null : (p.code || p.id));
-                              }}
-                              className="mt-0.5 p-1 rounded-md text-text-muted hover:text-blue-500 hover:bg-blue-500/10 transition-colors shrink-0"
-                            >
-                              <ChevronDown 
-                                size={15} 
-                                className={`transition-transform duration-200 ${isExpanded ? 'rotate-180 text-blue-500' : ''}`} 
-                              />
-                            </button>
+                            <div className="mt-0.5 p-1 rounded-md bg-blue-500/10 text-blue-500 shrink-0">
+                              <ChevronRight size={14} />
+                            </div>
                             <div className="flex flex-col min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="font-semibold text-text-primary text-xs leading-tight">
@@ -3027,7 +3886,7 @@ export default function ProductsView({
                               const colInfo = parseColorAndCode(colorName);
                               const shadeCode = colInfo.code || `SH-${String(cIdx + 1).padStart(2, '0')}`;
                               return (
-                                <span 
+                                <span
                                   key={colorName}
                                   style={{ backgroundColor: colStyle.backgroundColor }}
                                   className={`w-3.5 h-3.5 rounded-full shadow-xs inline-block shrink-0 ${colStyle.className}`}
@@ -3050,24 +3909,22 @@ export default function ProductsView({
                               const szSold = salesInfo.getSizeSold ? salesInfo.getSizeSold(sizeStr) : 0;
                               const szStatus = salesInfo.getSizeStatus ? salesInfo.getSizeStatus(sizeStr) : 'dead';
                               return (
-                                <span 
+                                <span
                                   key={sizeStr}
-                                  className={`px-1.5 py-0.5 rounded-md font-mono text-[0.65rem] font-bold shadow-2xs inline-flex items-center gap-1 border transition-all ${
-                                    isDeadFinderActive
-                                      ? szStatus === 'dead'
-                                        ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40'
-                                        : szStatus === 'slow'
-                                          ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40'
-                                          : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
-                                      : 'bg-bg-tertiary border-glass-border text-text-primary'
-                                  }`}
+                                  className={`px-1.5 py-0.5 rounded-md font-mono text-[0.65rem] font-bold shadow-2xs inline-flex items-center gap-1 border transition-all ${isDeadFinderActive
+                                    ? szStatus === 'dead'
+                                      ? 'bg-rose-500/20 text-rose-700 dark:text-rose-300 border-rose-500/40'
+                                      : szStatus === 'slow'
+                                        ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300 border-amber-500/40'
+                                        : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                    : 'bg-bg-tertiary border-glass-border text-text-primary'
+                                    }`}
                                   title={isDeadFinderActive ? `${sizeStr}: ${szSold} Sold (${szStatus.toUpperCase()})` : sizeStr}
                                 >
                                   <span>{sizeStr}</span>
                                   {isDeadFinderActive && (
-                                    <span className={`w-1 h-1 rounded-full shrink-0 ${
-                                      szStatus === 'dead' ? 'bg-rose-500' : szStatus === 'slow' ? 'bg-amber-500' : 'bg-emerald-500'
-                                    }`} />
+                                    <span className={`w-1 h-1 rounded-full shrink-0 ${szStatus === 'dead' ? 'bg-rose-500' : szStatus === 'slow' ? 'bg-amber-500' : 'bg-emerald-500'
+                                      }`} />
                                   )}
                                 </span>
                               );
@@ -3093,29 +3950,18 @@ export default function ProductsView({
                               <span className="text-[0.6rem] text-text-muted block">
                                 {isDeadFinderActive && salesInfo.status === 'dead' ? 'Locked Value' : 'Valuation'}
                               </span>
-                              <span className={`text-xs font-mono font-bold ${
-                                isDeadFinderActive && salesInfo.status === 'dead'
-                                  ? 'text-rose-600 dark:text-rose-400'
-                                  : isDeadFinderActive && salesInfo.status === 'slow'
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : 'text-emerald-500 dark:text-emerald-400'
-                              }`}>
+                              <span className={`text-xs font-mono font-bold ${isDeadFinderActive && salesInfo.status === 'dead'
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : isDeadFinderActive && salesInfo.status === 'slow'
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-emerald-500 dark:text-emerald-400'
+                                }`}>
                                 ₹{totalValuation.toLocaleString('en-IN')}
                               </span>
                             </div>
                           </div>
                         </div>
                       </div>
-
-                      {/* Expanded Drawer on Mobile */}
-                      {isExpanded && (
-                        <div 
-                          onClick={(e) => e.stopPropagation()}
-                          className="p-3 bg-gradient-to-b from-blue-500/5 via-bg-secondary/90 to-bg-secondary border-t border-glass-border overflow-x-auto"
-                        >
-                          {renderBreakdownContent(p)}
-                        </div>
-                      )}
                     </div>
                   );
                 })
@@ -3127,14 +3973,52 @@ export default function ProductsView({
       )}
 
       {/* ============================================================== */}
+      {/* VIEW 3: DEDICATED PRODUCT DETAIL PAGE                          */}
+      {/* ============================================================== */}
+      {isProductDetailMode && (
+        <div className="flex flex-col gap-3">
+          {selectedProduct ? (
+            <div className="glass-panel p-3 sm:p-4 rounded-xl border border-glass-border">
+              {selectedProduct.description && (
+                <p className="text-xs text-text-muted mb-3 pb-2.5 border-b border-glass-border/50">
+                  {selectedProduct.description}
+                </p>
+              )}
+              {renderBreakdownContent(selectedProduct, true)}
+            </div>
+          ) : (
+            <div className="glass-panel p-8 rounded-xl border border-glass-border flex flex-col items-center justify-center text-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-bg-tertiary text-text-muted flex items-center justify-center">
+                <Package size={24} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-text-primary">Product not found</h3>
+                <p className="text-xs text-text-muted mt-1">
+                  This product may have been removed or moved to another category.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleBackToCategory}
+                className="btn-primary py-1.5 px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft size={14} />
+                <span>Back to {selectedCategory || 'Products'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ============================================================== */}
       {/* ADD / EDIT PRODUCT MODAL (With Multiple Sizes & Colors)        */}
       {/* ============================================================== */}
       {isModalOpen && (
-        <div 
+        <div
           className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/70 backdrop-blur-xs p-2.5 sm:p-4 pt-2.5 sm:pt-4 animate-in fade-in duration-200"
           onClick={() => setIsModalOpen(false)}
         >
-          <div 
+          <div
             onClick={(e) => e.stopPropagation()}
             className="glass-panel w-full sm:max-w-lg max-h-[calc(100dvh-1.25rem)] sm:max-h-[90vh] flex flex-col rounded-2xl border border-glass-border shadow-2xl relative overflow-hidden bg-bg-secondary"
           >
@@ -3149,7 +4033,7 @@ export default function ProductsView({
                     {editingProduct ? 'Edit Product' : 'Add New Warehouse Product'}
                   </h3>
                   <p className="text-[0.65rem] sm:text-xs text-text-muted mt-0.5">
-                    {editingProduct ? 'Update product details & stock' : 'Set category, sizes, colors, stock & pricing'}
+                    {editingProduct ? 'Update product details & stock' : 'Enter category, name, SKU, unit & low stock alert'}
                   </p>
                 </div>
               </div>
@@ -3165,6 +4049,11 @@ export default function ProductsView({
             {/* Form with Scrollable Body and Sticky Footer */}
             <form onSubmit={handleSubmitForm} className="flex-1 flex flex-col min-h-0">
               <div className="p-3 sm:p-5 overflow-y-auto flex-1 flex flex-col gap-2.5 sm:gap-3 text-xs">
+                {formError && (
+                  <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 font-medium text-xs">
+                    {formError}
+                  </div>
+                )}
                 {/* Category Selection */}
                 <div className="flex flex-col gap-1">
                   <label className="text-text-muted font-medium text-[0.7rem]">Category *</label>
@@ -3177,13 +4066,6 @@ export default function ProductsView({
                         const catCfg = categoryStats.find((c) => c.name.toLowerCase() === selected.toLowerCase());
                         const newUnit = catCfg?.unitType || CATEGORY_THEMES[selected]?.defaultUnit || 'Units';
                         setFormUnit(newUnit);
-                        if (newUnit === 'Kg' || (!['boards', 'laminates'].includes(selected.toLowerCase()) && newUnit !== 'Sheets')) {
-                          setFormThickness('');
-                        } else if (selected === 'Boards') {
-                          setFormThickness('18mm');
-                        } else if (selected === 'Laminates') {
-                          setFormThickness('1mm');
-                        }
                       }
                     }}
                     className="glass-input cursor-pointer font-medium py-2 rounded-xl"
@@ -3202,6 +4084,7 @@ export default function ProductsView({
                   <label className="text-text-muted font-medium text-[0.7rem]">Product Name *</label>
                   <input
                     type="text"
+                    autoFocus={!editingProduct}
                     placeholder="e.g. Heavy-Duty WPC Solid Board"
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
@@ -3210,13 +4093,13 @@ export default function ProductsView({
                   />
                 </div>
 
-                {/* SKU Code & Thickness (Side by side on mobile if thickness exists) */}
-                <div className={`grid ${formHasThickness ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5`}>
+                {/* SKU Code & Optional Thickness (Only shown during Edit) */}
+                <div className={`grid ${editingProduct && formHasThickness ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5`}>
                   <div className="flex flex-col gap-1">
                     <label className="text-text-muted font-medium text-[0.7rem]">Product Code / SKU *</label>
                     <input
                       type="text"
-                      placeholder="e.g. WPC-18MM-HD"
+                      placeholder="e.g. PRD-109"
                       value={formCode}
                       onChange={(e) => setFormCode(e.target.value)}
                       className="glass-input font-mono uppercase py-2 rounded-xl"
@@ -3224,7 +4107,7 @@ export default function ProductsView({
                     />
                   </div>
 
-                  {formHasThickness && (
+                  {editingProduct && formHasThickness && (
                     <div className="flex flex-col gap-1">
                       <label className="text-text-muted font-medium text-[0.7rem]">Thickness</label>
                       <input
@@ -3238,260 +4121,306 @@ export default function ProductsView({
                   )}
                 </div>
 
-                {/* Available Sizes (Multiple sizes supported - only if category has sizes) */}
-                {formHasSizes && (
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between">
-                      <label className="text-text-muted font-medium text-[0.7rem]">
-                        Available Sizes (Multiple sizes comma-separated) *
-                      </label>
-                      <span className="text-[0.62rem] text-text-muted">Tap preset to add</span>
+                {/* Unit Type & Low Stock Alert for Add Product */}
+                {!editingProduct && (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="flex flex-col gap-1">
+                      <label className="text-text-muted font-medium text-[0.7rem]">Unit Type *</label>
+                      <select
+                        value={formUnit}
+                        onChange={(e) => setFormUnit(e.target.value)}
+                        className="glass-input cursor-pointer font-medium py-2 rounded-xl"
+                        required
+                      >
+                        <option value="Kg">Kg</option>
+                        <option value="Sheets">Sheets</option>
+                        <option value="Pcs">Pcs</option>
+                        <option value="Boxes">Boxes</option>
+                        <option value="Rolls">Rolls</option>
+                        <option value="Buckets">Buckets</option>
+                        <option value="Tins">Tins</option>
+                        <option value="Meters">Meters</option>
+                        <option value="Bundles">Bundles</option>
+                        <option value="Units">Units</option>
+                      </select>
                     </div>
-                    <input
-                      type="text"
-                      placeholder={formUnit === 'Kg' ? "e.g. 1 inch, 2 inch, 2.5 inch or 1kg, 5kg" : "e.g. 8ft x 4ft, 7ft x 4ft, 8ft x 3ft"}
-                      value={formSizes}
-                      onChange={(e) => setFormSizes(e.target.value)}
-                      className="glass-input font-mono py-2 rounded-xl"
-                      required={formHasSizes}
-                    />
-                    {/* Quick Preset Size Chips - Horizontally scrollable */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
-                      {quickSizePresets.map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => addSizePreset(preset)}
-                          className="px-2 py-0.5 rounded-lg bg-bg-tertiary border border-glass-border hover:border-blue-500 text-[0.65rem] text-text-secondary cursor-pointer shrink-0 transition-colors whitespace-nowrap"
-                        >
-                          + {preset}
-                        </button>
-                      ))}
+
+                    <div className="flex flex-col gap-1">
+                      <label className="text-text-muted font-medium text-[0.7rem] truncate">
+                        Low Stock Alert
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        placeholder={formUnit === 'Kg' ? 'e.g. 50' : 'e.g. 20'}
+                        value={formMinStock}
+                        onChange={(e) => setFormMinStock(Number(e.target.value))}
+                        className="glass-input font-mono py-2 rounded-xl"
+                      />
                     </div>
                   </div>
                 )}
 
-                {/* Colors & Shade Codes Section */}
-                {formHasColors && (
-                  <div className="flex flex-col gap-2 p-3 rounded-2xl bg-bg-tertiary/40 border border-glass-border/60">
-                    <div className="flex items-center justify-between">
-                      <label className="text-text-muted font-medium text-[0.72rem] flex items-center gap-1.5">
-                        <Palette size={13} className="text-blue-400" />
-                        <span>Available Colors & Shade Codes</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setShowManualColorEdit(!showManualColorEdit)}
-                        className="text-[0.62rem] text-blue-400 hover:text-blue-300 transition-colors underline cursor-pointer"
-                      >
-                        {showManualColorEdit ? 'Switch to Builder' : 'Manual Text Edit'}
-                      </button>
-                    </div>
+                {/* Full Variation, Stock & Pricing fields shown ONLY when editing an existing product */}
+                {editingProduct && (
+                  <>
 
-                    {!showManualColorEdit ? (
-                      <>
-                        {/* Dual Input Row: Color Name + Color Code + Add Button */}
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            placeholder="Color Name (e.g. Bright Silver)"
-                            value={newColorName}
-                            onChange={(e) => setNewColorName(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddColorWithCode();
-                              }
-                            }}
-                            className="glass-input py-2 px-3 text-xs rounded-xl flex-1 font-medium"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Code (e.g. 101)"
-                            value={newColorCode}
-                            onChange={(e) => setNewColorCode(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                handleAddColorWithCode();
-                              }
-                            }}
-                            className="glass-input font-mono font-bold py-2 px-3 text-xs rounded-xl w-28 sm:w-32"
-                          />
+                    {/* Available Sizes (Multiple sizes supported - only if category has sizes) */}
+                    {formHasSizes && (
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center justify-between">
+                          <label className="text-text-muted font-medium text-[0.7rem]">
+                            Available Sizes (Multiple sizes comma-separated) *
+                          </label>
+                          <span className="text-[0.62rem] text-text-muted">Tap preset to add</span>
+                        </div>
+                        <input
+                          type="text"
+                          placeholder={formUnit === 'Kg' ? "e.g. 1 inch, 2 inch, 2.5 inch or 1kg, 5kg" : "e.g. 8ft x 4ft, 7ft x 4ft, 8ft x 3ft"}
+                          value={formSizes}
+                          onChange={(e) => setFormSizes(e.target.value)}
+                          className="glass-input font-mono py-2 rounded-xl"
+                          required={formHasSizes}
+                        />
+                        {/* Quick Preset Size Chips - Horizontally scrollable */}
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+                          {quickSizePresets.map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => addSizePreset(preset)}
+                              className="px-2 py-0.5 rounded-lg bg-bg-tertiary border border-glass-border hover:border-blue-500 text-[0.65rem] text-text-secondary cursor-pointer shrink-0 transition-colors whitespace-nowrap"
+                            >
+                              + {preset}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Colors & Shade Codes Section */}
+                    {formHasColors && (
+                      <div className="flex flex-col gap-2 p-3 rounded-2xl bg-bg-tertiary/40 border border-glass-border/60">
+                        <div className="flex items-center justify-between">
+                          <label className="text-text-muted font-medium text-[0.72rem] flex items-center gap-1.5">
+                            <Palette size={13} className="text-blue-400" />
+                            <span>Available Colors & Shade Codes</span>
+                          </label>
                           <button
                             type="button"
-                            onClick={handleAddColorWithCode}
-                            disabled={!newColorName.trim()}
-                            className="glass-button primary py-2 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed shadow-xs"
+                            onClick={() => setShowManualColorEdit(!showManualColorEdit)}
+                            className="text-[0.62rem] text-blue-400 hover:text-blue-300 transition-colors underline cursor-pointer"
                           >
-                            <Plus size={14} />
-                            <span>Add</span>
+                            {showManualColorEdit ? 'Switch to Builder' : 'Manual Text Edit'}
                           </button>
                         </div>
 
-                        {/* Quick Color Presets */}
-                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                          <span className="text-[0.62rem] text-text-muted shrink-0">Presets:</span>
-                          {COMMON_COLOR_PRESETS.map((preset) => {
-                            const cStyle = getColorStyle(preset);
-                            return (
+                        {!showManualColorEdit ? (
+                          <>
+                            {/* Dual Input Row: Color Name + Color Code + Add Button */}
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                placeholder="Color Name (e.g. Bright Silver)"
+                                value={newColorName}
+                                onChange={(e) => setNewColorName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleAddColorWithCode();
+                                  }
+                                }}
+                                className="glass-input py-2 px-3 text-xs rounded-xl flex-1 font-medium"
+                              />
+                              <input
+                                type="text"
+                                placeholder="Code (e.g. 101)"
+                                value={newColorCode}
+                                onChange={(e) => setNewColorCode(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleAddColorWithCode();
+                                  }
+                                }}
+                                className="glass-input font-mono font-bold py-2 px-3 text-xs rounded-xl w-28 sm:w-32"
+                              />
                               <button
-                                key={preset}
                                 type="button"
-                                onClick={() => addColorPreset(preset)}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-secondary border border-glass-border hover:border-blue-500 text-[0.65rem] text-text-secondary cursor-pointer shrink-0 transition-colors whitespace-nowrap"
-                                title="Click to fill color name"
+                                onClick={handleAddColorWithCode}
+                                disabled={!newColorName.trim()}
+                                className="glass-button primary py-2 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed shadow-xs"
                               >
-                                <span style={{ backgroundColor: cStyle.backgroundColor }} className={`w-2 h-2 rounded-full ${cStyle.className}`} />
-                                <span>{preset}</span>
+                                <Plus size={14} />
+                                <span>Add</span>
                               </button>
-                            );
-                          })}
-                        </div>
+                            </div>
 
-                        {/* Added Colors Tags / Chips */}
-                        {parsedFormColorsList.length > 0 ? (
-                          <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-glass-border/30">
-                            {parsedFormColorsList.map((colStr, idx) => {
-                              const info = parseColorAndCode(colStr);
-                              const cStyle = getColorStyle(info.name);
-                              return (
-                                <div
-                                  key={idx}
-                                  className="inline-flex items-center gap-1.5 py-1 px-2.5 rounded-xl bg-bg-secondary border border-glass-border text-xs shadow-xs"
-                                >
-                                  <span
-                                    style={{ backgroundColor: cStyle.backgroundColor }}
-                                    className={`w-3.5 h-3.5 rounded-full shadow-2xs shrink-0 ${cStyle.className}`}
-                                  />
-                                  <span className="font-semibold text-text-primary text-[0.72rem]">
-                                    {info.name}
-                                  </span>
-                                  {info.code && (
-                                    <span className="font-mono text-[0.62rem] px-1.5 py-0.2 rounded bg-blue-500/15 text-blue-400 border border-blue-500/25 font-bold">
-                                      {info.code}
-                                    </span>
-                                  )}
+                            {/* Quick Color Presets */}
+                            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+                              <span className="text-[0.62rem] text-text-muted shrink-0">Presets:</span>
+                              {COMMON_COLOR_PRESETS.map((preset) => {
+                                const cStyle = getColorStyle(preset);
+                                return (
                                   <button
+                                    key={preset}
                                     type="button"
-                                    onClick={() => handleRemoveColor(colStr)}
-                                    className="text-text-muted hover:text-rose-400 p-0.5 rounded cursor-pointer transition-colors ml-0.5"
-                                    title="Remove this color"
+                                    onClick={() => addColorPreset(preset)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-secondary border border-glass-border hover:border-blue-500 text-[0.65rem] text-text-secondary cursor-pointer shrink-0 transition-colors whitespace-nowrap"
+                                    title="Click to fill color name"
                                   >
-                                    <X size={12} />
+                                    <span style={{ backgroundColor: cStyle.backgroundColor }} className={`w-2 h-2 rounded-full ${cStyle.className}`} />
+                                    <span>{preset}</span>
                                   </button>
-                                </div>
-                              );
-                            })}
-                          </div>
+                                );
+                              })}
+                            </div>
+
+                            {/* Added Colors Tags / Chips */}
+                            {parsedFormColorsList.length > 0 ? (
+                              <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-glass-border/30">
+                                {parsedFormColorsList.map((colStr, idx) => {
+                                  const info = parseColorAndCode(colStr);
+                                  const cStyle = getColorStyle(info.name);
+                                  return (
+                                    <div
+                                      key={idx}
+                                      className="inline-flex items-center gap-1.5 py-1 px-2.5 rounded-xl bg-bg-secondary border border-glass-border text-xs shadow-xs"
+                                    >
+                                      <span
+                                        style={{ backgroundColor: cStyle.backgroundColor }}
+                                        className={`w-3.5 h-3.5 rounded-full shadow-2xs shrink-0 ${cStyle.className}`}
+                                      />
+                                      <span className="font-semibold text-text-primary text-[0.72rem]">
+                                        {info.name}
+                                      </span>
+                                      {info.code && (
+                                        <span className="font-mono text-[0.62rem] px-1.5 py-0.2 rounded bg-blue-500/15 text-blue-400 border border-blue-500/25 font-bold">
+                                          {info.code}
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => handleRemoveColor(colStr)}
+                                        className="text-text-muted hover:text-rose-400 p-0.5 rounded cursor-pointer transition-colors ml-0.5"
+                                        title="Remove this color"
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <div className="text-[0.65rem] text-text-muted italic py-0.5">
+                                No color shades added yet. Enter color name and shade code above, then click Add.
+                              </div>
+                            )}
+                          </>
                         ) : (
-                          <div className="text-[0.65rem] text-text-muted italic py-0.5">
-                            No color shades added yet. Enter color name and shade code above, then click Add.
+                          <div className="flex flex-col gap-1">
+                            <textarea
+                              rows={2}
+                              value={formColors}
+                              onChange={(e) => setFormColors(e.target.value)}
+                              placeholder="e.g. Bright Silver (101), Snow White (102), Jet Black (103)"
+                              className="glass-input font-mono text-xs py-2 rounded-xl"
+                            />
+                            <span className="text-[0.6rem] text-text-muted">
+                              Format: ColorName (Code), ColorName (Code)...
+                            </span>
                           </div>
                         )}
-                      </>
-                    ) : (
-                      <div className="flex flex-col gap-1">
-                        <textarea
-                          rows={2}
-                          value={formColors}
-                          onChange={(e) => setFormColors(e.target.value)}
-                          placeholder="e.g. Bright Silver (101), Snow White (102), Jet Black (103)"
-                          className="glass-input font-mono text-xs py-2 rounded-xl"
-                        />
-                        <span className="text-[0.6rem] text-text-muted">
-                          Format: ColorName (Code), ColorName (Code)...
-                        </span>
                       </div>
                     )}
-                  </div>
+
+                    {/* Stock Quantity & Unit Type (Side by Side) */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="flex flex-col gap-1">
+                        <label className="text-text-muted font-medium text-[0.7rem] truncate">
+                          {formUnit === 'Kg' ? 'Total Weight (Kg) *' : `Stock (${formUnit}) *`}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder={formUnit === 'Kg' ? 'e.g. 500' : 'e.g. 100'}
+                          value={formStock}
+                          onChange={(e) => setFormStock(Number(e.target.value))}
+                          className="glass-input font-mono font-bold py-2 rounded-xl"
+                          required
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <label className="text-text-muted font-medium text-[0.7rem]">Unit Type *</label>
+                        <select
+                          value={formUnit}
+                          onChange={(e) => {
+                            const u = e.target.value;
+                            setFormUnit(u);
+                            if (u === 'Kg') setFormThickness('');
+                          }}
+                          className="glass-input cursor-pointer font-medium py-2 rounded-xl"
+                        >
+                          <option value="Kg">Kg</option>
+                          <option value="Sheets">Sheets</option>
+                          <option value="Pcs">Pcs</option>
+                          <option value="Boxes">Boxes</option>
+                          <option value="Rolls">Rolls</option>
+                          <option value="Buckets">Buckets</option>
+                          <option value="Tins">Tins</option>
+                          <option value="Meters">Meters</option>
+                          <option value="Bundles">Bundles</option>
+                          <option value="Units">Units</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Unit Price & Min Stock Alert (Side by Side) */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="flex flex-col gap-1">
+                        <label className="text-text-muted font-medium text-[0.7rem] truncate">
+                          Price per {formUnit} (₹) *
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder={formUnit === 'Kg' ? 'e.g. 95' : 'e.g. 1850'}
+                          value={formUnitPrice}
+                          onChange={(e) => setFormUnitPrice(Number(e.target.value))}
+                          className="glass-input font-mono font-bold py-2 rounded-xl"
+                          required
+                        />
+                      </div>
+
+                      <div className="flex flex-col gap-1">
+                        <label className="text-text-muted font-medium text-[0.7rem] truncate">
+                          Low Stock Alert
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder={formUnit === 'Kg' ? 'e.g. 50' : 'e.g. 20'}
+                          value={formMinStock}
+                          onChange={(e) => setFormMinStock(Number(e.target.value))}
+                          className="glass-input font-mono py-2 rounded-xl"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Description / Notes */}
+                    <div className="flex flex-col gap-1">
+                      <label className="text-text-muted font-medium text-[0.7rem]">Specifications / Notes</label>
+                      <textarea
+                        rows={2}
+                        placeholder="Optional item details..."
+                        value={formDescription}
+                        onChange={(e) => setFormDescription(e.target.value)}
+                        className="glass-input resize-none py-2 rounded-xl"
+                      />
+                    </div>
+                  </>
                 )}
-
-                {/* Stock Quantity & Unit Type (Side by Side) */}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="flex flex-col gap-1">
-                    <label className="text-text-muted font-medium text-[0.7rem] truncate">
-                      {formUnit === 'Kg' ? 'Total Weight (Kg) *' : `Stock (${formUnit}) *`}
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder={formUnit === 'Kg' ? 'e.g. 500' : 'e.g. 100'}
-                      value={formStock}
-                      onChange={(e) => setFormStock(Number(e.target.value))}
-                      className="glass-input font-mono font-bold py-2 rounded-xl"
-                      required
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <label className="text-text-muted font-medium text-[0.7rem]">Unit Type *</label>
-                    <select
-                      value={formUnit}
-                      onChange={(e) => {
-                        const u = e.target.value;
-                        setFormUnit(u);
-                        if (u === 'Kg') setFormThickness('');
-                      }}
-                      className="glass-input cursor-pointer font-medium py-2 rounded-xl"
-                    >
-                      <option value="Kg">Kg</option>
-                      <option value="Sheets">Sheets</option>
-                      <option value="Pcs">Pcs</option>
-                      <option value="Boxes">Boxes</option>
-                      <option value="Rolls">Rolls</option>
-                      <option value="Buckets">Buckets</option>
-                      <option value="Tins">Tins</option>
-                      <option value="Meters">Meters</option>
-                      <option value="Bundles">Bundles</option>
-                      <option value="Units">Units</option>
-                    </select>
-                  </div>
-                </div>
-
-                {/* Unit Price & Min Stock Alert (Side by Side) */}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div className="flex flex-col gap-1">
-                    <label className="text-text-muted font-medium text-[0.7rem] truncate">
-                      Price per {formUnit} (₹) *
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder={formUnit === 'Kg' ? 'e.g. 95' : 'e.g. 1850'}
-                      value={formUnitPrice}
-                      onChange={(e) => setFormUnitPrice(Number(e.target.value))}
-                      className="glass-input font-mono font-bold py-2 rounded-xl"
-                      required
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <label className="text-text-muted font-medium text-[0.7rem] truncate">
-                      Low Stock Alert
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder={formUnit === 'Kg' ? 'e.g. 50' : 'e.g. 20'}
-                      value={formMinStock}
-                      onChange={(e) => setFormMinStock(Number(e.target.value))}
-                      className="glass-input font-mono py-2 rounded-xl"
-                    />
-                  </div>
-                </div>
-
-                {/* Description / Notes */}
-                <div className="flex flex-col gap-1">
-                  <label className="text-text-muted font-medium text-[0.7rem]">Specifications / Notes</label>
-                  <textarea
-                    rows={2}
-                    placeholder="Optional item details..."
-                    value={formDescription}
-                    onChange={(e) => setFormDescription(e.target.value)}
-                    className="glass-input resize-none py-2 rounded-xl"
-                  />
-                </div>
               </div>
 
               {/* Sticky Footer Action Buttons */}
@@ -3553,11 +4482,11 @@ export default function ProductsView({
       {/* ADD CATEGORY MODAL                                             */}
       {/* ============================================================== */}
       {isAddCategoryModalOpen && (
-        <div 
+        <div
           className="fixed inset-0 bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 z-50 animate-in fade-in duration-200"
           onClick={() => !isSubmittingCat && setIsAddCategoryModalOpen(false)}
         >
-          <div 
+          <div
             onClick={(e) => e.stopPropagation()}
             className="glass-panel w-full max-w-md p-5 rounded-2xl flex flex-col gap-4 shadow-2xl border border-glass-border bg-bg-secondary"
           >
@@ -3672,16 +4601,14 @@ export default function ProductsView({
                   {/* Has Colors Option Card */}
                   <div
                     onClick={() => setNewCatHasColors(!newCatHasColors)}
-                    className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all select-none ${
-                      newCatHasColors
-                        ? 'bg-purple-500/10 border-purple-500/40 text-text-primary'
-                        : 'bg-bg-tertiary/40 border-glass-border text-text-muted hover:border-glass-border-hover'
-                    }`}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all select-none ${newCatHasColors
+                      ? 'bg-purple-500/10 border-purple-500/40 text-text-primary'
+                      : 'bg-bg-tertiary/40 border-glass-border text-text-muted hover:border-glass-border-hover'
+                      }`}
                   >
                     <div className="flex items-center gap-2">
-                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                        newCatHasColors ? 'bg-purple-500/20 text-purple-400' : 'bg-bg-secondary text-text-muted'
-                      }`}>
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${newCatHasColors ? 'bg-purple-500/20 text-purple-400' : 'bg-bg-secondary text-text-muted'
+                        }`}>
                         <Palette size={14} />
                       </div>
                       <div className="flex flex-col">
@@ -3703,16 +4630,14 @@ export default function ProductsView({
                   {/* Has Sizes Option Card */}
                   <div
                     onClick={() => setNewCatHasSizes(!newCatHasSizes)}
-                    className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all select-none ${
-                      newCatHasSizes
-                        ? 'bg-blue-500/10 border-blue-500/40 text-text-primary'
-                        : 'bg-bg-tertiary/40 border-glass-border text-text-muted hover:border-glass-border-hover'
-                    }`}
+                    className={`p-2.5 rounded-xl border flex items-center justify-between cursor-pointer transition-all select-none ${newCatHasSizes
+                      ? 'bg-blue-500/10 border-blue-500/40 text-text-primary'
+                      : 'bg-bg-tertiary/40 border-glass-border text-text-muted hover:border-glass-border-hover'
+                      }`}
                   >
                     <div className="flex items-center gap-2">
-                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                        newCatHasSizes ? 'bg-blue-500/20 text-blue-400' : 'bg-bg-secondary text-text-muted'
-                      }`}>
+                      <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${newCatHasSizes ? 'bg-blue-500/20 text-blue-400' : 'bg-bg-secondary text-text-muted'
+                        }`}>
                         <Maximize2 size={14} />
                       </div>
                       <div className="flex flex-col">
@@ -3767,11 +4692,11 @@ export default function ProductsView({
 
       {/* DELETE CATEGORY CONFIRMATION MODAL */}
       {deletingCategory && (
-        <div 
+        <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
           onClick={() => !isDeletingCat && setDeletingCategory(null)}
         >
-          <div 
+          <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm rounded-2xl bg-bg-secondary border border-glass-border p-5 shadow-2xl space-y-4"
           >
@@ -3818,11 +4743,11 @@ export default function ProductsView({
 
       {/* QUICK VARIATION PICKER MODAL (When clicking + Challan on an item with colors/sizes) */}
       {quickPickerProduct && (
-        <div 
+        <div
           className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-150"
           onClick={() => setQuickPickerProduct(null)}
         >
-          <div 
+          <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md bg-bg-secondary border border-glass-border rounded-2xl p-5 shadow-2xl flex flex-col gap-4 text-left"
           >
@@ -3875,13 +4800,12 @@ export default function ProductsView({
                           key={colorName}
                           type="button"
                           onClick={() => setQuickPickerSelectedColor(colorName)}
-                          className={`flex items-center gap-2 p-2 rounded-xl border text-left cursor-pointer transition-all ${
-                            isSelected
-                              ? 'bg-blue-600/15 border-blue-500 text-text-primary shadow-xs'
-                              : 'bg-bg-tertiary/60 border-glass-border text-text-muted hover:text-text-primary hover:border-glass-border-hover'
-                          }`}
+                          className={`flex items-center gap-2 p-2 rounded-xl border text-left cursor-pointer transition-all ${isSelected
+                            ? 'bg-blue-600/15 border-blue-500 text-text-primary shadow-xs'
+                            : 'bg-bg-tertiary/60 border-glass-border text-text-muted hover:text-text-primary hover:border-glass-border-hover'
+                            }`}
                         >
-                          <span 
+                          <span
                             style={{ backgroundColor: colStyle.backgroundColor }}
                             className={`w-4 h-4 rounded-full shadow-xs shrink-0 ${colStyle.className}`}
                           />
@@ -3918,11 +4842,10 @@ export default function ProductsView({
                           key={sz}
                           type="button"
                           onClick={() => setQuickPickerSelectedSize(sz)}
-                          className={`py-1.5 px-3 rounded-xl font-mono text-xs font-bold border cursor-pointer transition-all ${
-                            quickPickerSelectedSize === sz
-                              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                              : 'bg-bg-tertiary border-glass-border text-text-muted hover:text-text-primary'
-                          }`}
+                          className={`py-1.5 px-3 rounded-xl font-mono text-xs font-bold border cursor-pointer transition-all ${quickPickerSelectedSize === sz
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                            : 'bg-bg-tertiary border-glass-border text-text-muted hover:text-text-primary'
+                            }`}
                         >
                           {sz}
                         </button>
@@ -3981,6 +4904,965 @@ export default function ProductsView({
         </div>
       )}
 
+      {/* ============================================================== */}
+      {/* QUICK ADD SIZE MODAL (Manual Size Entry on Product Page)       */}
+      {/* ============================================================== */}
+      {isQuickAddSizeOpen && selectedProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-200"
+          onClick={() => setIsQuickAddSizeOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-panel w-full max-w-md rounded-2xl border border-glass-border shadow-2xl overflow-hidden bg-bg-secondary"
+          >
+            <div className="p-4 border-b border-glass-border/40 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
+                  <Maximize2 size={16} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-text-primary leading-tight">
+                    Manage Sizes — {selectedProduct.name}
+                  </h3>
+                  <p className="text-[0.68rem] text-text-muted mt-0.5">
+                    Add multiple sizes at once{isSuperAdmin ? ' or remove existing sizes' : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsQuickAddSizeOpen(false)}
+                className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitQuickAddSize} className="p-4 flex flex-col gap-3 text-xs">
+              {quickSizeError && (
+                <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 font-medium text-xs">
+                  {quickSizeError}
+                </div>
+              )}
+
+              {/* Existing Sizes on Product (Super Admin only can remove) */}
+              {(() => {
+                const existingSizes = getExistingSizesSet(selectedProduct).list;
+                const sizeTotals = getSizeBreakdown(selectedProduct);
+                if (existingSizes.length === 0) return null;
+
+                return (
+                  <div className="flex flex-col gap-2 p-2.5 rounded-xl bg-bg-tertiary/50 border border-glass-border">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[0.68rem] font-semibold text-text-secondary">
+                        Current Sizes ({existingSizes.length})
+                      </span>
+                      {!isSuperAdmin && (
+                        <span className="inline-flex items-center gap-1 text-[0.62rem] text-text-muted">
+                          <Lock size={10} />
+                          <span>Only Super Admin can remove</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {existingSizes.map((sz) => {
+                        const szStock = Number(sizeTotals[sz]) || 0;
+                        const isRemoving = removingSizeName === sz;
+                        return (
+                          <span
+                            key={sz}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-bg-secondary border font-mono font-bold text-xs ${confirmRemoveSize === sz
+                              ? 'border-rose-500 text-rose-500 bg-rose-500/10'
+                              : 'border-glass-border text-text-primary'
+                              }`}
+                          >
+                            <span>{sz}</span>
+                            {szStock > 0 && (
+                              <span className="text-[0.6rem] font-normal text-text-muted">
+                                ({szStock})
+                              </span>
+                            )}
+                            {isSuperAdmin && (
+                              <button
+                                type="button"
+                                disabled={Boolean(removingSizeName)}
+                                onClick={() => {
+                                  if (szStock > 0 && confirmRemoveSize !== sz) {
+                                    setConfirmRemoveSize(sz);
+                                  } else {
+                                    handleRemoveExistingSize(sz);
+                                  }
+                                }}
+                                className="text-text-muted hover:text-rose-500 cursor-pointer disabled:opacity-40 ml-0.5"
+                                title={`Remove size ${sz}`}
+                              >
+                                {isRemoving ? (
+                                  <span className="text-[10px]">...</span>
+                                ) : (
+                                  <X size={12} />
+                                )}
+                              </button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    {isSuperAdmin && confirmRemoveSize && (
+                      <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-[0.68rem]">
+                        <span className="text-rose-600 dark:text-rose-400 font-medium">
+                          Size <strong className="font-mono">{confirmRemoveSize}</strong> has{' '}
+                          <strong>{Number(sizeTotals[confirmRemoveSize]) || 0}</strong> stock. Remove it?
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveSize(null)}
+                            className="px-2 py-0.5 rounded bg-bg-secondary border border-glass-border text-text-muted hover:text-text-primary cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(removingSizeName)}
+                            onClick={() => handleRemoveExistingSize(confirmRemoveSize)}
+                            className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {removingSizeName === confirmRemoveSize ? 'Removing...' : 'Remove'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-text-muted font-medium text-[0.7rem]">
+                  Size Name(s) / Dimensions * <span className="text-text-muted/70 font-normal">(use comma for multiple)</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="e.g. 6X4, 7X4, 8X3"
+                    value={quickNewSizeName}
+                    onChange={(e) => {
+                      setQuickNewSizeName(e.target.value);
+                      if (quickSizeError) setQuickSizeError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && quickNewSizeName.trim()) {
+                        e.preventDefault();
+                        handleQueueQuickSizes(quickNewSizeName);
+                      }
+                    }}
+                    className="glass-input font-mono font-bold py-2 px-3 rounded-xl uppercase flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleQueueQuickSizes(quickNewSizeName)}
+                    disabled={!quickNewSizeName.trim()}
+                    className="px-3 py-2 rounded-xl bg-purple-600/15 hover:bg-purple-600 text-purple-400 hover:text-white border border-purple-500/30 font-semibold text-xs flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    title="Add size(s) to list below"
+                  >
+                    <Plus size={14} />
+                    <span>Add</span>
+                  </button>
+                </div>
+
+                {/* Preset Size Chips (Click to toggle in batch list) */}
+                <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                  {['6X4', '7X4', '8X3', '8X4', '10X4', '12X4'].map((preset) => {
+                    const alreadyOnProduct = getExistingSizesSet(selectedProduct).lowerSet.has(preset.toLowerCase());
+                    const isQueued = quickNewSizes.some(s => s.toLowerCase() === preset.toLowerCase());
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        disabled={alreadyOnProduct}
+                        onClick={() => {
+                          if (isQueued) {
+                            setQuickNewSizes(prev => prev.filter(s => s.toLowerCase() !== preset.toLowerCase()));
+                          } else {
+                            handleQueueQuickSizes(preset);
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded-lg border text-[0.65rem] font-mono transition-colors ${alreadyOnProduct
+                          ? 'bg-bg-tertiary/40 border-glass-border/40 text-text-muted/40 cursor-not-allowed line-through'
+                          : isQueued
+                            ? 'bg-purple-600 text-white border-purple-500 cursor-pointer font-bold'
+                            : 'bg-bg-tertiary border-glass-border hover:border-purple-500/60 text-text-secondary cursor-pointer'
+                          }`}
+                        title={alreadyOnProduct ? 'Already added on product' : isQueued ? 'Click to remove' : `Add ${preset}`}
+                      >
+                        {isQueued ? `✓ ${preset}` : `+ ${preset}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Queued Batch Sizes Chips (No Opening Stock here) */}
+              {quickNewSizes.length > 0 && (
+                <div className="flex flex-col gap-1.5 p-2.5 rounded-xl bg-bg-tertiary/60 border border-glass-border">
+                  <span className="text-[0.68rem] text-text-muted font-semibold px-0.5">
+                    Sizes to Add ({quickNewSizes.length})
+                  </span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {quickNewSizes.map((sz, idx) => (
+                      <span
+                        key={`${sz}-${idx}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-bg-secondary border border-purple-500/40 font-mono font-bold text-xs text-purple-400"
+                      >
+                        <span>{sz}</span>
+                        <button
+                          type="button"
+                          onClick={() => setQuickNewSizes(prev => prev.filter((_, i) => i !== idx))}
+                          className="text-text-muted hover:text-rose-500 cursor-pointer"
+                          title="Remove size"
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(() => {
+                const inlineCount = quickNewSizeName.split(',').map(s => s.trim()).filter(Boolean).length;
+                const totalToSave = quickNewSizes.length + inlineCount;
+                return (
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-glass-border/40">
+                    <button
+                      type="button"
+                      onClick={() => setIsQuickAddSizeOpen(false)}
+                      className="px-3 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSavingQuickSize || totalToSave === 0}
+                      className="btn-primary py-2 px-4 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+                    >
+                      <Plus size={14} />
+                      <span>
+                        {isSavingQuickSize
+                          ? 'Saving...'
+                          : totalToSave > 1
+                            ? `Save ${totalToSave} Sizes`
+                            : 'Save Size'}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })()}
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* QUICK ADD THICKNESS MODAL (On Product Page)                    */}
+      {/* ============================================================== */}
+      {isQuickAddThicknessOpen && selectedProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-200"
+          onClick={() => setIsQuickAddThicknessOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-panel w-full max-w-md rounded-2xl border border-glass-border shadow-2xl overflow-hidden bg-bg-secondary"
+          >
+            <div className="p-4 border-b border-glass-border/40 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                  <Layers size={16} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-text-primary leading-tight">
+                    Manage Thickness — {selectedProduct.name}
+                  </h3>
+                  <p className="text-[0.68rem] text-text-muted mt-0.5">
+                    Add thickness values (e.g. 5mm, 6mm, 18mm){isSuperAdmin ? ' or remove existing' : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsQuickAddThicknessOpen(false)}
+                className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitQuickAddThickness} className="p-4 flex flex-col gap-3 text-xs">
+              {quickThicknessError && (
+                <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 font-medium text-xs">
+                  {quickThicknessError}
+                </div>
+              )}
+
+              {/* Existing Thicknesses (Super Admin only can remove) */}
+              {(() => {
+                const existingList = getExistingThicknessesList(selectedProduct);
+                if (existingList.length === 0) return null;
+
+                return (
+                  <div className="flex flex-col gap-2 p-2.5 rounded-xl bg-bg-tertiary/50 border border-glass-border">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[0.68rem] font-semibold text-text-secondary">
+                        Current Thickness ({existingList.length})
+                      </span>
+                      {!isSuperAdmin && (
+                        <span className="inline-flex items-center gap-1 text-[0.62rem] text-text-muted">
+                          <Lock size={10} />
+                          <span>Only Super Admin can remove</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {existingList.map((th) => {
+                        const isRemoving = removingThicknessName === th;
+                        return (
+                          <span
+                            key={th}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-bg-secondary border border-glass-border font-mono font-bold text-xs text-text-primary"
+                          >
+                            <span>{th}</span>
+                            {isSuperAdmin && (
+                              <button
+                                type="button"
+                                disabled={Boolean(removingThicknessName)}
+                                onClick={() => handleRemoveExistingThickness(th)}
+                                className="text-text-muted hover:text-rose-500 cursor-pointer disabled:opacity-40 ml-0.5"
+                                title={`Remove thickness ${th}`}
+                              >
+                                {isRemoving ? <span className="text-[10px]">...</span> : <X size={12} />}
+                              </button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              <div className="flex flex-col gap-1.5">
+                <label className="text-text-muted font-medium text-[0.7rem]">
+                  Thickness * <span className="text-text-muted/70 font-normal">(use comma for multiple)</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="e.g. 5mm, 6mm, 18mm"
+                    value={quickNewThicknessInput}
+                    onChange={(e) => {
+                      setQuickNewThicknessInput(e.target.value);
+                      if (quickThicknessError) setQuickThicknessError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && quickNewThicknessInput.trim()) {
+                        e.preventDefault();
+                        handleQueueQuickThickness(quickNewThicknessInput);
+                      }
+                    }}
+                    className="glass-input font-mono font-bold py-2 px-3 rounded-xl flex-1"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleQueueQuickThickness(quickNewThicknessInput)}
+                    disabled={!quickNewThicknessInput.trim()}
+                    className="px-3 py-2 rounded-xl bg-amber-600/15 hover:bg-amber-600 text-amber-400 hover:text-white border border-amber-500/30 font-semibold text-xs flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    title="Add thickness to list below"
+                  >
+                    <Plus size={14} />
+                    <span>Add</span>
+                  </button>
+                </div>
+
+                {/* Preset Thickness Chips */}
+                <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                  {['0.8mm', '1mm', '3mm', '5mm', '6mm', '8mm', '12mm', '18mm'].map((preset) => {
+                    const alreadyOnProduct = getExistingThicknessesList(selectedProduct).some(
+                      t => t.toLowerCase() === preset.toLowerCase()
+                    );
+                    const isQueued = quickNewThicknesses.some(t => t.toLowerCase() === preset.toLowerCase());
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        disabled={alreadyOnProduct}
+                        onClick={() => {
+                          if (isQueued) {
+                            setQuickNewThicknesses(prev => prev.filter(t => t.toLowerCase() !== preset.toLowerCase()));
+                          } else {
+                            handleQueueQuickThickness(preset);
+                          }
+                        }}
+                        className={`px-2 py-0.5 rounded-lg border text-[0.65rem] font-mono transition-colors ${
+                          alreadyOnProduct
+                            ? 'bg-bg-tertiary/40 border-glass-border/40 text-text-muted/40 cursor-not-allowed line-through'
+                            : isQueued
+                              ? 'bg-amber-600 text-white border-amber-500 cursor-pointer font-bold'
+                              : 'bg-bg-tertiary border-glass-border hover:border-amber-500/60 text-text-secondary cursor-pointer'
+                        }`}
+                        title={alreadyOnProduct ? 'Already added on product' : isQueued ? 'Click to remove' : `Add ${preset}`}
+                      >
+                        {isQueued ? `✓ ${preset}` : `+ ${preset}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {quickNewThicknesses.length > 0 && (
+                <div className="flex flex-col gap-1.5 p-2.5 rounded-xl bg-bg-tertiary/60 border border-glass-border">
+                  <span className="text-[0.68rem] text-text-muted font-semibold px-0.5">
+                    Thicknesses to Save ({quickNewThicknesses.length})
+                  </span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {quickNewThicknesses.map((th, idx) => (
+                      <span
+                        key={`${th}-${idx}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-bg-secondary border border-amber-500/40 font-mono font-bold text-xs text-amber-400"
+                      >
+                        <span>{th}</span>
+                        <button
+                          type="button"
+                          onClick={() => setQuickNewThicknesses(prev => prev.filter((_, i) => i !== idx))}
+                          className="text-text-muted hover:text-rose-500 cursor-pointer"
+                          title="Remove from list"
+                        >
+                          <X size={12} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(() => {
+                const inlineCount = quickNewThicknessInput.split(',').map(t => t.trim()).filter(Boolean).length;
+                const totalToSave = quickNewThicknesses.length + inlineCount;
+                return (
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-glass-border/40">
+                    <button
+                      type="button"
+                      onClick={() => setIsQuickAddThicknessOpen(false)}
+                      className="px-3 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSavingQuickThickness || totalToSave === 0}
+                      className="btn-primary py-2 px-4 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+                    >
+                      <Plus size={14} />
+                      <span>
+                        {isSavingQuickThickness
+                          ? 'Saving...'
+                          : totalToSave > 1
+                            ? `Save ${totalToSave} Thicknesses`
+                            : 'Save Thickness'}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })()}
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* QUICK ADD COLOR MODAL (Code + Name on Product Page)            */}
+      {/* ============================================================== */}
+      {isQuickAddColorOpen && selectedProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-3 sm:p-4 animate-in fade-in duration-200"
+          onClick={() => setIsQuickAddColorOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-panel w-full max-w-md max-h-[90vh] flex flex-col rounded-2xl border border-glass-border shadow-2xl overflow-hidden bg-bg-secondary"
+          >
+            <div className="p-4 border-b border-glass-border/40 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-pink-500/15 text-pink-400 flex items-center justify-center shrink-0">
+                  <Palette size={16} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-text-primary leading-tight">
+                    Manage Colors — {selectedProduct.name}
+                  </h3>
+                  <p className="text-[0.68rem] text-text-muted mt-0.5">
+                    Add colors using Color Code and Color Name{isSuperAdmin ? ' or remove existing' : ''}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsQuickAddColorOpen(false)}
+                className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitQuickAddColor} className="p-4 overflow-y-auto flex-1 flex flex-col gap-3 text-xs">
+              {quickColorError && (
+                <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 font-medium text-xs">
+                  {quickColorError}
+                </div>
+              )}
+
+              {/* Existing Colors on Product */}
+              {(() => {
+                const existingColors = selectedProduct.colors || [];
+                const colorMatrix = getColorSizeBreakdown(selectedProduct);
+                if (existingColors.length === 0) return null;
+
+                return (
+                  <div className="flex flex-col gap-2 p-2.5 rounded-xl bg-bg-tertiary/50 border border-glass-border">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[0.68rem] font-semibold text-text-secondary">
+                        Current Colors ({existingColors.length})
+                      </span>
+                      {!isSuperAdmin && (
+                        <span className="inline-flex items-center gap-1 text-[0.62rem] text-text-muted">
+                          <Lock size={10} />
+                          <span>Only Super Admin can remove</span>
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {existingColors.map((col) => {
+                        const info = parseColorAndCode(col);
+                        const cStyle = getColorStyle(col);
+                        const colStock = Object.values(colorMatrix[col] || {}).reduce((s, q) => s + (Number(q) || 0), 0);
+                        const isRemoving = removingColorLabel === col;
+                        return (
+                          <span
+                            key={col}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-bg-secondary border font-semibold text-xs ${confirmRemoveColor === col
+                              ? 'border-rose-500 text-rose-500 bg-rose-500/10'
+                              : 'border-glass-border text-text-primary'
+                              }`}
+                          >
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full shrink-0 ${cStyle.className}`}
+                              style={{ backgroundColor: cStyle.backgroundColor }}
+                            />
+                            <span>{info.name}</span>
+                            {info.code && (
+                              <span className="text-[0.62rem] font-mono px-1 py-0.2 rounded bg-bg-tertiary text-text-muted">
+                                {info.code}
+                              </span>
+                            )}
+                            {colStock > 0 && (
+                              <span className="text-[0.6rem] font-normal text-emerald-500">
+                                ({colStock})
+                              </span>
+                            )}
+                            {isSuperAdmin && (
+                              <button
+                                type="button"
+                                disabled={Boolean(removingColorLabel)}
+                                onClick={() => {
+                                  if (colStock > 0 && confirmRemoveColor !== col) {
+                                    setConfirmRemoveColor(col);
+                                  } else {
+                                    handleRemoveExistingColor(col);
+                                  }
+                                }}
+                                className="text-text-muted hover:text-rose-500 cursor-pointer disabled:opacity-40 ml-0.5"
+                                title={`Remove color ${info.name}`}
+                              >
+                                {isRemoving ? (
+                                  <span className="text-[10px]">...</span>
+                                ) : (
+                                  <X size={12} />
+                                )}
+                              </button>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    {isSuperAdmin && confirmRemoveColor && (
+                      <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-[0.68rem]">
+                        <span className="text-rose-600 dark:text-rose-400 font-medium">
+                          Color <strong>{confirmRemoveColor}</strong> has stock. Remove it?
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRemoveColor(null)}
+                            className="px-2 py-0.5 rounded bg-bg-secondary border border-glass-border text-text-muted hover:text-text-primary cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={Boolean(removingColorLabel)}
+                            onClick={() => handleRemoveExistingColor(confirmRemoveColor)}
+                            className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-700 text-white font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            {removingColorLabel === confirmRemoveColor ? 'Removing...' : 'Remove'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {/* Inputs: Color Code & Color Name (Both required) */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div className="sm:col-span-4 flex flex-col gap-1">
+                  <label className="text-text-muted font-medium text-[0.7rem]">Color Code *</label>
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="e.g. 101, SH-05"
+                    value={quickNewColorCode}
+                    onChange={(e) => {
+                      setQuickNewColorCode(e.target.value);
+                      if (quickColorError) setQuickColorError('');
+                    }}
+                    className="glass-input font-mono font-bold uppercase py-2 px-3 rounded-xl"
+                  />
+                </div>
+                <div className="sm:col-span-5 flex flex-col gap-1">
+                  <label className="text-text-muted font-medium text-[0.7rem]">Color Name *</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Snow White"
+                    value={quickNewColorName}
+                    onChange={(e) => {
+                      setQuickNewColorName(e.target.value);
+                      if (quickColorError) setQuickColorError('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && quickNewColorCode.trim() && quickNewColorName.trim()) {
+                        e.preventDefault();
+                        handleQueueQuickColor();
+                      }
+                    }}
+                    className="glass-input font-medium py-2 px-3 rounded-xl"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <button
+                    type="button"
+                    onClick={handleQueueQuickColor}
+                    disabled={!quickNewColorCode.trim() || !quickNewColorName.trim()}
+                    className="w-full px-3 py-2 rounded-xl bg-pink-600/15 hover:bg-pink-600 text-pink-400 hover:text-white border border-pink-500/30 font-semibold text-xs flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    title="Add color to batch list"
+                  >
+                    <Plus size={14} />
+                    <span>Add</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Queued Batch Colors List */}
+              {quickNewColors.length > 0 && (
+                <div className="flex flex-col gap-1.5 p-2.5 rounded-xl bg-bg-tertiary/60 border border-glass-border">
+                  <span className="text-[0.68rem] text-text-muted font-semibold px-0.5">
+                    Colors to Save ({quickNewColors.length})
+                  </span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {quickNewColors.map((item, idx) => {
+                      const cStyle = getColorStyle(item.label);
+                      return (
+                        <span
+                          key={`${item.code}-${idx}`}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-bg-secondary border border-pink-500/40 font-semibold text-xs text-text-primary"
+                        >
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full shrink-0 ${cStyle.className}`}
+                            style={{ backgroundColor: cStyle.backgroundColor }}
+                          />
+                          <span>{item.name}</span>
+                          <span className="text-[0.62rem] font-mono px-1 rounded bg-pink-500/15 text-pink-400">
+                            {item.code}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setQuickNewColors(prev => prev.filter((_, i) => i !== idx))}
+                            className="text-text-muted hover:text-rose-500 cursor-pointer"
+                            title="Remove from list"
+                          >
+                            <X size={12} />
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {(() => {
+                const hasInlinePending = Boolean(quickNewColorCode.trim() && quickNewColorName.trim());
+                const totalToSave = quickNewColors.length + (hasInlinePending ? 1 : 0);
+                return (
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-glass-border/40">
+                    <button
+                      type="button"
+                      onClick={() => setIsQuickAddColorOpen(false)}
+                      className="px-3 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSavingQuickColor || totalToSave === 0}
+                      className="btn-primary py-2 px-4 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+                    >
+                      <Plus size={14} />
+                      <span>
+                        {isSavingQuickColor
+                          ? 'Saving...'
+                          : totalToSave > 1
+                            ? `Save ${totalToSave} Colors`
+                            : 'Save Color'}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })()}
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* QUICK ADD PRODUCT / SHADE VARIANT MODAL (Inside Product Page)  */}
+      {/* ============================================================== */}
+      {isQuickAddVariantOpen && selectedProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-2 sm:p-4 animate-in fade-in duration-200"
+          onClick={() => setIsQuickAddVariantOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="glass-panel w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl border border-glass-border shadow-2xl overflow-hidden bg-bg-secondary"
+          >
+            <div className="px-4 py-3.5 sm:px-5 border-b border-glass-border/40 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
+                  <Package size={17} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-text-primary leading-tight">
+                    Add Product inside {selectedProduct.name}
+                  </h3>
+                  <p className="text-[0.68rem] text-text-muted mt-0.5">
+                    Select size beside any color card, then enter pieces next to it
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsQuickAddVariantOpen(false)}
+                className="p-1.5 rounded-lg text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitQuickAddVariant} className="flex-1 flex flex-col min-h-0">
+              {(() => {
+                const availableSizes = getExistingSizesSet(selectedProduct).list;
+                const effectiveSizes = availableSizes.length > 0 ? availableSizes : ['Standard'];
+                const availableColors = selectedProduct.colors || [];
+                const colorMatrix = getColorSizeBreakdown(selectedProduct);
+                const unitText = selectedProduct.unit || 'Pieces';
+
+                let grandTotalAdding = 0;
+                let selectedCount = 0;
+                availableColors.forEach((col) => {
+                  const chosen = quickVariantCardSizes[col] || [];
+                  selectedCount += chosen.length;
+                  chosen.forEach((sz) => {
+                    grandTotalAdding += Math.max(0, Number(quickVariantMatrixStocks[col]?.[sz]) || 0);
+                  });
+                });
+
+                return (
+                  <>
+                    <div className="p-4 sm:p-5 overflow-y-auto flex-1 flex flex-col gap-2.5 text-xs">
+                      {quickVariantError && (
+                        <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 font-medium text-xs shrink-0">
+                          {quickVariantError}
+                        </div>
+                      )}
+
+                      {availableColors.length === 0 ? (
+                        <div className="py-10 px-4 text-center text-xs text-text-muted bg-bg-tertiary/40 rounded-xl border border-dashed border-glass-border">
+                          No colors added to {selectedProduct.name} yet. Use <strong>+ Add Color</strong> first.
+                        </div>
+                      ) : (
+                        availableColors.map((col) => {
+                          const info = parseColorAndCode(col);
+                          const cStyle = getColorStyle(col);
+                          const activeSizesForColor = quickVariantCardSizes[col] || [];
+                          const totalCur = effectiveSizes.reduce((s, sz) => s + (Number(colorMatrix[col]?.[sz]) || 0), 0);
+                          const totalAddForColor = activeSizesForColor.reduce(
+                            (s, sz) => s + Math.max(0, Number(quickVariantMatrixStocks[col]?.[sz]) || 0),
+                            0
+                          );
+
+                          return (
+                            <div
+                              key={col}
+                              className={`flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 rounded-xl border transition-colors ${activeSizesForColor.length > 0
+                                ? 'bg-blue-500/5 border-blue-500/40'
+                                : 'bg-bg-tertiary/50 border-glass-border'
+                                }`}
+                            >
+                              {/* Left: Color Card Identity */}
+                              <div className="flex items-center justify-between lg:justify-start gap-2.5 lg:w-52 shrink-0">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className={`w-3 h-3 rounded-full shrink-0 ${cStyle.className}`}
+                                    style={{ backgroundColor: cStyle.backgroundColor }}
+                                  />
+                                  <span className="font-bold text-xs sm:text-sm text-text-primary truncate">
+                                    {info.name}
+                                  </span>
+                                  {info.code && (
+                                    <span className="text-[0.65rem] font-mono px-1.5 py-0.5 rounded bg-bg-secondary text-text-muted border border-glass-border/60 shrink-0">
+                                      {info.code}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1 font-mono text-xs lg:hidden">
+                                  <span className="text-text-muted">{totalCur}</span>
+                                  {totalAddForColor > 0 && (
+                                    <span className="font-bold text-emerald-500">+{totalAddForColor}</span>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Middle (Beside Color): Select Size(s) */}
+                              <div className="flex items-center gap-1.5 flex-wrap flex-1">
+                                <span className="text-[0.65rem] text-text-muted font-medium mr-0.5">
+                                  Sizes:
+                                </span>
+                                {effectiveSizes.map((sz) => {
+                                  const isSelected = activeSizesForColor.includes(sz);
+                                  const curQty = Number(colorMatrix[col]?.[sz]) || 0;
+                                  return (
+                                    <button
+                                      key={`${col}-pick-${sz}`}
+                                      type="button"
+                                      onClick={() => handleToggleQuickVariantCardSize(col, sz)}
+                                      className={`px-2.5 py-1 rounded-lg font-mono text-xs font-semibold border transition-all cursor-pointer flex items-center gap-1 ${isSelected
+                                        ? 'bg-blue-600 text-white border-blue-500 shadow-xs'
+                                        : 'bg-bg-secondary text-text-secondary border-glass-border hover:border-blue-500/50'
+                                        }`}
+                                      title={isSelected ? `Deselect ${sz}` : `Select ${sz} to add quantity`}
+                                    >
+                                      <span>{isSelected ? `✓ ${sz}` : `${sz}: ${curQty}`}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {/* Right (Beside Selected Size): Quantity inputs appear as soon as size(s) are selected */}
+                              <div className="flex items-center gap-2 flex-wrap lg:justify-end">
+                                {activeSizesForColor.map((sz) => {
+                                  const val = quickVariantMatrixStocks[col]?.[sz] ?? 0;
+                                  return (
+                                    <div
+                                      key={`${col}-qty-${sz}`}
+                                      className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-bg-secondary border border-blue-500/40"
+                                    >
+                                      <span className="text-[0.68rem] font-mono font-bold text-blue-400">
+                                        {sz}
+                                      </span>
+                                      <input
+                                        type="number"
+                                        min={0}
+                                        placeholder="0"
+                                        value={val === 0 ? '' : val}
+                                        onChange={(e) => {
+                                          const raw = e.target.value;
+                                          const num = raw === '' ? 0 : Math.max(0, Number(raw) || 0);
+                                          setQuickVariantMatrixStocks(prev => ({
+                                            ...prev,
+                                            [col]: {
+                                              ...(prev[col] || {}),
+                                              [sz]: num
+                                            }
+                                          }));
+                                        }}
+                                        className="glass-input font-mono py-0.5 px-1.5 text-xs rounded w-16 text-right"
+                                      />
+                                    </div>
+                                  );
+                                })}
+
+                                {/* Desktop Total on far right */}
+                                <div className="hidden lg:flex items-center justify-end gap-1 font-mono text-xs min-w-[60px] shrink-0">
+                                  <span className={totalCur > 0 ? 'font-bold text-text-primary' : 'text-text-muted'}>
+                                    {totalCur}
+                                  </span>
+                                  {totalAddForColor > 0 && (
+                                    <span className="font-bold text-emerald-500">+{totalAddForColor}</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="px-4 py-3 sm:px-5 border-t border-glass-border/40 flex items-center justify-between gap-2 shrink-0 bg-bg-secondary">
+                      <span className="text-[0.7rem] text-text-muted">
+                        Adding:{' '}
+                        <strong className="font-mono text-emerald-500">
+                          +{grandTotalAdding} {unitText}
+                        </strong>
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setIsQuickAddVariantOpen(false)}
+                          className="px-3 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isSavingQuickVariant || selectedCount === 0}
+                          className="btn-primary py-2 px-5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50"
+                        >
+                          <Plus size={14} />
+                          <span>{isSavingQuickVariant ? 'Adding...' : 'Add Product'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* STICKY BOTTOM BAR FOR CHALLAN DISPATCH */}
       {stagedChallanItems.length > 0 && (
         <div className="fixed bottom-2 sm:bottom-4 left-2 right-2 sm:left-4 sm:right-4 lg:left-[276px] lg:right-6 z-40 animate-in slide-in-from-bottom duration-300">
@@ -4001,8 +5883,8 @@ export default function ProductsView({
                 </div>
                 <div className="flex items-center gap-1.5 mt-1 overflow-x-auto py-0.5 scrollbar-none">
                   {stagedChallanItems.slice(0, 4).map((it, idx) => (
-                    <span 
-                      key={it.id || idx} 
+                    <span
+                      key={it.id || idx}
                       className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-white/10 text-[0.65rem] font-mono text-slate-200 border border-white/10 whitespace-nowrap"
                     >
                       <span className="font-bold">{it.code}</span>

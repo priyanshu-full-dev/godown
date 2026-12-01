@@ -62,12 +62,13 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 5. If user has active valid access token and visits /login, redirect to /overview (unless explicit logout)
+  // 5. If user has active valid access token and visits /login, redirect to app (unless explicit logout)
   if (isPublicPage) {
     const isExplicitLogout = request.nextUrl.searchParams.has('logout');
     if (isExplicitLogout) {
       // Clear cookies immediately on the /login response
       const loginRes = NextResponse.next();
+      loginRes.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       try {
         loginRes.cookies.delete(AUTH_COOKIE_NAME);
         loginRes.cookies.delete(REFRESH_COOKIE_NAME);
@@ -77,9 +78,16 @@ export async function proxy(request: NextRequest) {
       return loginRes;
     }
     if (isValidToken) {
-      return NextResponse.redirect(new URL('/overview', request.url));
+      const fromParam = request.nextUrl.searchParams.get('from');
+      const defaultDest = isValidToken.role === 'staff' ? '/billing' : '/overview';
+      const target = (fromParam && fromParam.startsWith('/') && !fromParam.startsWith('/login') && !(isValidToken.role === 'staff' && fromParam.startsWith('/overview')))
+        ? fromParam
+        : defaultDest;
+      return NextResponse.redirect(new URL(target, request.url));
     }
-    return NextResponse.next();
+    const loginRes = NextResponse.next();
+    loginRes.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    return loginRes;
   }
 
   // 6. If user is NOT logged in and visits protected page, redirect to /login

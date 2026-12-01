@@ -7,9 +7,10 @@ import { ChallanRecord } from '../billing/BillingView';
 
 interface ProductsPageContainerProps {
   categoryName?: string;
+  productId?: string;
 }
 
-export default function ProductsPageContainer({ categoryName }: ProductsPageContainerProps) {
+export default function ProductsPageContainer({ categoryName, productId }: ProductsPageContainerProps) {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [challans, setChallans] = useState<ChallanRecord[]>([]);
@@ -164,9 +165,11 @@ export default function ProductsPageContainer({ categoryName }: ProductsPageCont
   }, []);
 
   const handleUpdateProduct = useCallback(async (updatedProduct: Product) => {
-    setProducts(prev => 
-      prev.map(p => (p.id === updatedProduct.id || (p.code && p.code === updatedProduct.code)) ? updatedProduct : p)
-    );
+    let previousProduct: Product | undefined;
+    setProducts(prev => {
+      previousProduct = prev.find(p => p.id === updatedProduct.id || (p.code && p.code === updatedProduct.code));
+      return prev.map(p => (p.id === updatedProduct.id || (p.code && p.code === updatedProduct.code)) ? updatedProduct : p);
+    });
 
     try {
       const res = await fetch('/api/products', {
@@ -175,13 +178,27 @@ export default function ProductsPageContainer({ categoryName }: ProductsPageCont
         body: JSON.stringify(updatedProduct)
       });
       const data = await res.json();
-      if (data.success && data.data) {
+      if (!res.ok || !data.success) {
+        if (previousProduct) {
+          setProducts(prev =>
+            prev.map(p => (p.id === updatedProduct.id || (p.code && p.code === updatedProduct.code)) ? previousProduct! : p)
+          );
+        }
+        throw new Error(data.error || 'Failed to update product');
+      }
+      if (data.data) {
         setProducts(prev => 
           prev.map(p => (p.id === updatedProduct.id || (p.code && p.code === updatedProduct.code)) ? data.data : p)
         );
       }
     } catch (err) {
+      if (previousProduct) {
+        setProducts(prev =>
+          prev.map(p => (p.id === updatedProduct.id || (p.code && p.code === updatedProduct.code)) ? previousProduct! : p)
+        );
+      }
       console.error('Failed to update product in MongoDB:', err);
+      throw err;
     }
   }, []);
 
@@ -212,6 +229,7 @@ export default function ProductsPageContainer({ categoryName }: ProductsPageCont
       categories={categories}
       challans={challans}
       initialCategory={categoryName}
+      initialProductId={productId}
       onAddCategory={handleAddCategory}
       onUpdateCategory={handleUpdateCategory}
       onDeleteCategory={handleDeleteCategory}
