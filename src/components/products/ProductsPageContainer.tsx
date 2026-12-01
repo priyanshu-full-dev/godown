@@ -154,13 +154,17 @@ export default function ProductsPageContainer({ categoryName, productId }: Produ
         body: JSON.stringify(newProduct)
       });
       const data = await res.json();
-      if (data.success && data.data?.id) {
-        setProducts(prev => 
-          prev.map(p => p.id === tempId ? data.data : p)
-        );
+      if (!res.ok || !data.success || !data.data?.id) {
+        setProducts(prev => prev.filter(p => p.id !== tempId));
+        throw new Error(data.error || 'Failed to create product');
       }
+      setProducts(prev =>
+        prev.map(p => p.id === tempId ? data.data : p)
+      );
     } catch (err) {
+      setProducts(prev => prev.filter(p => p.id !== tempId));
       console.error('Failed to create product in MongoDB:', err);
+      throw err;
     }
   }, []);
 
@@ -203,13 +207,27 @@ export default function ProductsPageContainer({ categoryName, productId }: Produ
   }, []);
 
   const handleDeleteProduct = useCallback(async (id: string) => {
-    setProducts(prev => prev.filter(p => p.id !== id));
+    let deletedSnapshot: Product | undefined;
+    setProducts(prev => {
+      deletedSnapshot = prev.find(p => p.id === id);
+      return prev.filter(p => p.id !== id);
+    });
 
     try {
-      await fetch(`/api/products?id=${id}`, {
+      const res = await fetch(`/api/products?id=${id}`, {
         method: 'DELETE'
       });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        if (deletedSnapshot) {
+          setProducts(prev => [deletedSnapshot!, ...prev]);
+        }
+        throw new Error(data.error || 'Failed to delete product');
+      }
     } catch (err) {
+      if (deletedSnapshot) {
+        setProducts(prev => prev.some(p => p.id === id) ? prev : [deletedSnapshot!, ...prev]);
+      }
       console.error('Failed to delete product in MongoDB:', err);
     }
   }, []);

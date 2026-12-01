@@ -14,6 +14,8 @@ interface ProductResponse {
   sizes: string[];
   sizeStocks?: Record<string, number>;
   colorSizeStocks?: Record<string, Record<string, number>>;
+  sizePrices?: Record<string, number>;
+  colorSizePrices?: Record<string, Record<string, number>>;
   colors: string[];
   stock: number;
   unit: string;
@@ -44,6 +46,8 @@ export async function GET() {
         sizes: sizesArray,
         sizeStocks: doc.sizeStocks || {},
         colorSizeStocks: doc.colorSizeStocks || {},
+        sizePrices: doc.sizePrices || {},
+        colorSizePrices: doc.colorSizePrices || {},
         colors: Array.isArray(doc.colors) ? doc.colors : (doc.colors ? [doc.colors] : []),
         stock: doc.stock,
         unit: doc.unit || 'Units',
@@ -79,6 +83,8 @@ export async function POST(req: Request) {
       sizes,
       sizeStocks,
       colorSizeStocks,
+      sizePrices,
+      colorSizePrices,
       colors,
       stock, 
       unit,
@@ -123,6 +129,8 @@ export async function POST(req: Request) {
       sizes: normalizedSizes,
       sizeStocks: sizeStocks || {},
       colorSizeStocks: colorSizeStocks || {},
+      sizePrices: sizePrices || {},
+      colorSizePrices: colorSizePrices || {},
       colors: normalizedColors,
       stock: Number(stock) || 0,
       unit: unit?.trim() || 'Units',
@@ -166,6 +174,8 @@ export async function POST(req: Request) {
         sizes: created.sizes,
         sizeStocks: created.sizeStocks || {},
         colorSizeStocks: created.colorSizeStocks || {},
+        sizePrices: created.sizePrices || {},
+        colorSizePrices: created.colorSizePrices || {},
         colors: created.colors,
         stock: created.stock,
         unit: created.unit,
@@ -200,6 +210,8 @@ export async function PUT(req: Request) {
       sizes,
       sizeStocks,
       colorSizeStocks,
+      sizePrices,
+      colorSizePrices,
       colors,
       stock, 
       unit,
@@ -256,15 +268,7 @@ export async function PUT(req: Request) {
       return prevColors.some((col: string) => col && !nextLower.has(col.trim().toLowerCase()));
     })();
 
-    const removingExistingThickness = (() => {
-      if (thickness === undefined) return false;
-      const prevList = String(existingProduct.thickness || '').split(',').map((t: string) => t.trim()).filter(Boolean);
-      const nextList = String(thickness || '').split(',').map((t: string) => t.trim()).filter(Boolean);
-      const nextLower = new Set(nextList.map((t: string) => t.toLowerCase()));
-      return prevList.some((t: string) => !nextLower.has(t.toLowerCase()));
-    })();
-
-    if (removingExistingSizes || removingExistingColors || removingExistingThickness) {
+    if (removingExistingSizes || removingExistingColors) {
       const currentUser = await getCurrentUserFromReq(req);
       if (!currentUser || currentUser.role !== 'super_admin') {
         return NextResponse.json(
@@ -272,9 +276,7 @@ export async function PUT(req: Request) {
             success: false,
             error: removingExistingSizes
               ? 'Forbidden: Only Super Admin can remove existing product sizes.'
-              : removingExistingColors
-                ? 'Forbidden: Only Super Admin can remove existing product colors.'
-                : 'Forbidden: Only Super Admin can remove existing product thicknesses.'
+              : 'Forbidden: Only Super Admin can remove existing product colors.'
           },
           { status: 403 }
         );
@@ -290,6 +292,8 @@ export async function PUT(req: Request) {
     if (normalizedSizes !== undefined) updateFields.sizes = normalizedSizes;
     if (sizeStocks !== undefined) updateFields.sizeStocks = sizeStocks;
     if (colorSizeStocks !== undefined) updateFields.colorSizeStocks = colorSizeStocks;
+    if (sizePrices !== undefined) updateFields.sizePrices = sizePrices;
+    if (colorSizePrices !== undefined) updateFields.colorSizePrices = colorSizePrices;
     if (normalizedColors !== undefined) updateFields.colors = normalizedColors;
     if (stock !== undefined) updateFields.stock = Number(stock) || 0;
     if (unit !== undefined) updateFields.unit = unit?.trim() || 'Units';
@@ -331,6 +335,8 @@ export async function PUT(req: Request) {
         sizes: docSizes,
         sizeStocks: updated.sizeStocks || sizeStocks || {},
         colorSizeStocks: updated.colorSizeStocks || colorSizeStocks || {},
+        sizePrices: updated.sizePrices || sizePrices || {},
+        colorSizePrices: updated.colorSizePrices || colorSizePrices || {},
         colors: docColors,
         stock: updated.stock,
         unit: updated.unit || 'Units',
@@ -396,6 +402,8 @@ export async function DELETE(req: Request) {
           sizes: deleted.sizes,
           sizeStocks: deleted.sizeStocks,
           colorSizeStocks: deleted.colorSizeStocks,
+          sizePrices: deleted.sizePrices,
+          colorSizePrices: deleted.colorSizePrices,
           colors: deleted.colors,
           stock: deleted.stock,
           unit: deleted.unit,

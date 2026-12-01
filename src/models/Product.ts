@@ -9,6 +9,8 @@ export interface IProduct extends Document {
   sizes?: string[];
   sizeStocks?: Record<string, number>;
   colorSizeStocks?: Record<string, Record<string, number>>;
+  sizePrices?: Record<string, number>;
+  colorSizePrices?: Record<string, Record<string, number>>;
   colors?: string[];
   stock: number;
   unit?: string;
@@ -35,6 +37,8 @@ const ProductSchema = new Schema<IProduct>(
     sizes: { type: [String], default: [] },
     sizeStocks: { type: Schema.Types.Mixed, default: {} },
     colorSizeStocks: { type: Schema.Types.Mixed, default: {} },
+    sizePrices: { type: Schema.Types.Mixed, default: {} },
+    colorSizePrices: { type: Schema.Types.Mixed, default: {} },
     colors: { type: [String], default: [] },
     stock: { type: Number, required: true, default: 0 },
     unit: { type: String, default: 'Units' },

@@ -199,20 +199,32 @@ export default function StockIntakeView({
     return products.find(p => p.id === selectedProductId) || products[0] || null;
   }, [products, selectedProductId]);
 
+  const resolveVariantRate = (prod: Product, col?: string, sz?: string): number => {
+    if (col && sz && prod.colorSizePrices?.[col]?.[sz] && prod.colorSizePrices[col][sz] > 0) {
+      return prod.colorSizePrices[col][sz];
+    }
+    if (sz && prod.sizePrices?.[sz] && prod.sizePrices[sz] > 0) {
+      return prod.sizePrices[sz];
+    }
+    return prod.unitPrice || 0;
+  };
+
   // When active product is selected by user, sync colors, sizes, rate directly
   const handleProductChange = (prodId: string) => {
     setSelectedProductId(prodId);
     const prod = products.find(p => p.id === prodId);
     if (prod) {
       const colors = prod.colors || [];
-      setSelectedColor(colors[0] || '');
+      const defaultColor = colors[0] || '';
+      setSelectedColor(defaultColor);
 
       const sizes = (prod.sizes && prod.sizes.length > 0)
         ? prod.sizes
         : (prod.size ? prod.size.split(',').map(s => s.trim()).filter(Boolean) : []);
-      setSelectedSize(sizes[0] || '8x4');
+      const defaultSize = sizes[0] || '8x4';
+      setSelectedSize(defaultSize);
 
-      setItemRate(prod.unitPrice || 0);
+      setItemRate(resolveVariantRate(prod, defaultColor, defaultSize));
     }
   };
 
@@ -1625,7 +1637,11 @@ export default function StockIntakeView({
                             </label>
                             <select
                               value={selectedColor}
-                              onChange={(e) => setSelectedColor(e.target.value)}
+                              onChange={(e) => {
+                                const c = e.target.value;
+                                setSelectedColor(c);
+                                setItemRate(resolveVariantRate(activeProduct, c, selectedSize));
+                              }}
                               className="glass-input text-xs py-1 px-2.5 rounded-lg cursor-pointer"
                             >
                               {activeProduct.colors.map(col => (
@@ -1646,7 +1662,11 @@ export default function StockIntakeView({
                             </label>
                             <select
                               value={selectedSize}
-                              onChange={(e) => setSelectedSize(e.target.value)}
+                              onChange={(e) => {
+                                const s = e.target.value;
+                                setSelectedSize(s);
+                                setItemRate(resolveVariantRate(activeProduct, selectedColor, s));
+                              }}
                               className="glass-input text-xs py-1 px-2.5 rounded-lg cursor-pointer font-mono"
                             >
                               {activeProduct.sizes.map(sz => (

@@ -358,15 +358,21 @@ export default function BillingView({
       }
     }
 
+    const resolvedRate =
+      (chosenColor && chosenSize && p.colorSizePrices?.[chosenColor]?.[chosenSize]) ||
+      (chosenSize && p.sizePrices?.[chosenSize]) ||
+      p.unitPrice ||
+      0;
+
     const newItem: ItemRow = {
       productId: p.id,
       code: itemCode,
       size: chosenSize,
       grade: itemGrade,
       batch: '',
-      rate: p.unitPrice || 0,
+      rate: resolvedRate,
       pc: chosenQty,
-      amount: (p.unitPrice || 0) * chosenQty
+      amount: resolvedRate * chosenQty
     };
 
     setItems(prev => [...prev, newItem]);
@@ -984,12 +990,19 @@ export default function BillingView({
                                 <span className="font-bold text-text-secondary">{p.code}</span>
                                 <span>•</span>
                                 <span className="text-emerald-500 font-semibold">{p.stock} PC in stock</span>
-                                {p.unitPrice > 0 && (
-                                  <>
-                                    <span>•</span>
-                                    <span className="text-text-primary font-bold">₹{p.unitPrice.toLocaleString('en-IN')}</span>
-                                  </>
-                                )}
+                                {(() => {
+                                  const displayRate =
+                                    (currentColor && currentSize && p.colorSizePrices?.[currentColor]?.[currentSize]) ||
+                                    (currentSize && p.sizePrices?.[currentSize]) ||
+                                    p.unitPrice ||
+                                    0;
+                                  return displayRate > 0 ? (
+                                    <>
+                                      <span>•</span>
+                                      <span className="text-text-primary font-bold">₹{displayRate.toLocaleString('en-IN')}</span>
+                                    </>
+                                  ) : null;
+                                })()}
                               </div>
                             </div>
 
