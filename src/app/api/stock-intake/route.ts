@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { StockIntakeModel, IStockIntake } from '@/models/StockIntake';
 import { ProductModel } from '@/models/Product';
+import { CategoryModel, ICategory } from '@/models/Category';
+import { computeEffectiveProductStock, buildCategoryConfigMap } from '@/lib/productStock';
 
 export async function GET(req: NextRequest) {
   try {
@@ -172,6 +174,7 @@ export async function POST(req: NextRequest) {
     });
 
     // 2. CRITICAL: Increase actual stock in Product collection for each item
+    const categoryMap = buildCategoryConfigMap(await CategoryModel.find({}).lean<ICategory[]>());
     const updatedProducts: Array<{ id: string; name: string; oldStock: number; newStock: number }> = [];
 
     for (const it of validatedItems) {
@@ -189,9 +192,9 @@ export async function POST(req: NextRequest) {
         }
 
         if (product) {
-          const oldStock = Number(product.stock) || 0;
-          const newStock = oldStock + it.quantity;
-          product.stock = newStock;
+          const catConfig = categoryMap.get((product.category || '').toLowerCase());
+          const hasVariants = !catConfig || catConfig.hasColors !== false || catConfig.hasSizes !== false;
+          const oldStock = computeEffectiveProductStock(product, catConfig);
 
           // Update size-wise piece count
           if (it.size) {
@@ -219,6 +222,11 @@ export async function POST(req: NextRequest) {
               product.colors.push(it.color);
             }
           }
+
+          const newStock = hasVariants
+            ? computeEffectiveProductStock(product, catConfig)
+            : oldStock + it.quantity;
+          product.stock = newStock;
 
           await product.save();
 
@@ -279,11 +287,13 @@ export async function DELETE(req: NextRequest) {
 
     // If rollback is requested, deduct previously added stock
     if (rollbackStock && Array.isArray(intake.items)) {
+      const categoryMap = buildCategoryConfigMap(await CategoryModel.find({}).lean<ICategory[]>());
       for (const it of intake.items) {
         try {
           const product = await ProductModel.findById(it.productId);
           if (product) {
-            product.stock = Math.max(0, (Number(product.stock) || 0) - it.quantity);
+            const catConfig = categoryMap.get((product.category || '').toLowerCase());
+            const hasVariants = !catConfig || catConfig.hasColors !== false || catConfig.hasSizes !== false;
             if (it.size && product.sizeStocks && product.sizeStocks[it.size]) {
               product.sizeStocks[it.size] = Math.max(0, (Number(product.sizeStocks[it.size]) || 0) - it.quantity);
               product.markModified('sizeStocks');
@@ -295,6 +305,9 @@ export async function DELETE(req: NextRequest) {
               );
               product.markModified('colorSizeStocks');
             }
+            product.stock = hasVariants
+              ? computeEffectiveProductStock(product, catConfig)
+              : Math.max(0, (Number(product.stock) || 0) - it.quantity);
             await product.save();
           }
         } catch (err) {

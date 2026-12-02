@@ -1,8 +1,9 @@
 import { connectToDatabase } from '@/lib/mongodb';
 import { AuditNotificationModel, AuditActionType, IAuditNotification } from '@/models/AuditNotification';
-import { CategoryModel } from '@/models/Category';
+import { CategoryModel, ICategory } from '@/models/Category';
 import { ProductModel } from '@/models/Product';
 import { ChallanModel } from '@/models/Challan';
+import { applyChallanVariantDelta, buildCategoryConfigMap } from '@/lib/productStock';
 
 export interface AuditActor {
   id?: string;
@@ -120,25 +121,27 @@ export async function undoAuditAction(
 
         // 2. Restore deducted stock back to products
         if (deductStock && items.length > 0) {
-          for (const it of items) {
+          const catMap = buildCategoryConfigMap(await CategoryModel.find({}).lean<ICategory[]>());
+          const typedItems = items as Array<{ productId?: string; pc?: number; code?: string; grade?: string; size?: string }>;
+          for (const it of typedItems) {
             const pc = Number(it.pc) || 0;
-            if (it.productId && pc > 0) {
-              try {
-                await ProductModel.findByIdAndUpdate(it.productId, {
-                  $inc: { stock: pc }
-                });
-              } catch (err) {
-                console.warn(`[Undo Challan] Could not restore stock for productId ${it.productId}:`, err);
+            if (pc <= 0) continue;
+            try {
+              const product = it.productId
+                ? await ProductModel.findById(it.productId)
+                : (it.code ? await ProductModel.findOne({ code: it.code.trim().toUpperCase() }) : null);
+              if (product) {
+                const catConfig = catMap.get((product.category || '').toLowerCase());
+                const next = applyChallanVariantDelta(product, it, 1, catConfig);
+                product.stock = next.stock;
+                product.sizeStocks = next.sizeStocks;
+                product.colorSizeStocks = next.colorSizeStocks;
+                product.markModified('sizeStocks');
+                product.markModified('colorSizeStocks');
+                await product.save();
               }
-            } else if (it.code && pc > 0) {
-              try {
-                await ProductModel.findOneAndUpdate(
-                  { code: it.code.trim().toUpperCase() },
-                  { $inc: { stock: pc } }
-                );
-              } catch (err) {
-                console.warn(`[Undo Challan] Could not restore stock for code ${it.code}:`, err);
-              }
+            } catch (err) {
+              console.warn(`[Undo Challan] Could not restore stock for product ${it.productId || it.code}:`, err);
             }
           }
         }

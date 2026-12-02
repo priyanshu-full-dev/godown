@@ -29,24 +29,28 @@ export async function proxy(request: NextRequest) {
   const isValidToken = (verifiedAccess && verifiedAccess.tokenType !== 'refresh') ? verifiedAccess : null;
 
   // Check refresh token fallback for page navigation (avoids premature logout on tab refresh)
+  let verifiedRefreshPayload = null;
   let hasValidRefreshToken = false;
   if (!isValidToken) {
     const refreshToken = request.cookies.get(REFRESH_COOKIE_NAME)?.value;
     if (refreshToken) {
       const verifiedRefresh = await verifyToken(refreshToken);
       if (verifiedRefresh && verifiedRefresh.tokenType === 'refresh') {
+        verifiedRefreshPayload = verifiedRefresh;
         hasValidRefreshToken = true;
       }
     }
   }
 
+  const activeTokenPayload = isValidToken || verifiedRefreshPayload;
   const isAuthenticated = Boolean(isValidToken || hasValidRefreshToken);
   const isPublicPage = PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 
   // 3. Handle Root '/' route
   if (pathname === '/') {
     if (isAuthenticated) {
-      return NextResponse.redirect(new URL('/overview', request.url));
+      const rootDest = activeTokenPayload?.role === 'staff' ? '/billing' : '/overview';
+      return NextResponse.redirect(new URL(rootDest, request.url));
     }
     return NextResponse.redirect(new URL('/login', request.url));
   }
@@ -77,10 +81,10 @@ export async function proxy(request: NextRequest) {
       }
       return loginRes;
     }
-    if (isValidToken) {
+    if (isAuthenticated && activeTokenPayload) {
       const fromParam = request.nextUrl.searchParams.get('from');
-      const defaultDest = isValidToken.role === 'staff' ? '/billing' : '/overview';
-      const target = (fromParam && fromParam.startsWith('/') && !fromParam.startsWith('/login') && !(isValidToken.role === 'staff' && fromParam.startsWith('/overview')))
+      const defaultDest = activeTokenPayload.role === 'staff' ? '/billing' : '/overview';
+      const target = (fromParam && fromParam.startsWith('/') && !fromParam.startsWith('/login') && !(activeTokenPayload.role === 'staff' && fromParam.startsWith('/overview')))
         ? fromParam
         : defaultDest;
       return NextResponse.redirect(new URL(target, request.url));

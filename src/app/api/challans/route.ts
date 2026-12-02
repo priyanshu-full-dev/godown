@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { ChallanModel, IChallan } from '@/models/Challan';
 import { ProductModel } from '@/models/Product';
+import { CategoryModel, ICategory } from '@/models/Category';
 import { getCurrentUserFromReq } from '@/lib/auth';
 import { logAuditNotification } from '@/lib/auditNotification';
+import { applyChallanVariantDelta, buildCategoryConfigMap } from '@/lib/productStock';
 
 export async function GET(req: NextRequest) {
   try {
@@ -148,12 +150,21 @@ export async function POST(req: NextRequest) {
 
     // Optionally deduct stock from products collection if productId matches
     if (deductStock) {
+      const catMap = buildCategoryConfigMap(await CategoryModel.find({}).lean<ICategory[]>());
       for (const item of items) {
         if (item.productId && item.pc > 0) {
           try {
-            await ProductModel.findByIdAndUpdate(item.productId, {
-              $inc: { stock: -Number(item.pc) }
-            });
+            const product = await ProductModel.findById(item.productId);
+            if (product) {
+              const catConfig = catMap.get((product.category || '').toLowerCase());
+              const next = applyChallanVariantDelta(product, item, -1, catConfig);
+              product.stock = next.stock;
+              product.sizeStocks = next.sizeStocks;
+              product.colorSizeStocks = next.colorSizeStocks;
+              product.markModified('sizeStocks');
+              product.markModified('colorSizeStocks');
+              await product.save();
+            }
           } catch (err) {
             console.warn(`Failed to deduct stock for product ${item.productId}:`, err);
           }

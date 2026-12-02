@@ -33,6 +33,137 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+type RefreshResult =
+  | { status: 'ok'; user: AuthUser }
+  | { status: 'unauthorized' }
+  | { status: 'transient_error' };
+
+type PatchedFetch = typeof window.fetch & {
+  __godownWrapped?: boolean;
+  __godownOriginalFetch?: typeof window.fetch;
+};
+
+let sharedRefreshPromise: Promise<RefreshResult> | null = null;
+let onUserRefreshedHandler: ((user: AuthUser) => void) | null = null;
+let onSessionInvalidatedHandler: (() => void) | null = null;
+
+function getRawFetch(): typeof window.fetch {
+  if (typeof window === 'undefined') return fetch;
+  const currentFetch = window.fetch as PatchedFetch;
+  return currentFetch.__godownOriginalFetch ?? currentFetch;
+}
+
+async function performTokenRefresh(): Promise<RefreshResult> {
+  if (sharedRefreshPromise) {
+    return sharedRefreshPromise;
+  }
+
+  sharedRefreshPromise = (async (): Promise<RefreshResult> => {
+    try {
+      const baseFetch = getRawFetch();
+      const res = await baseFetch.call(window, '/api/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && data?.user) {
+          try {
+            localStorage.setItem('godown_user', JSON.stringify(data.user));
+          } catch {
+            // Ignore localStorage quota/private mode errors
+          }
+          onUserRefreshedHandler?.(data.user);
+          return { status: 'ok', user: data.user };
+        }
+        return { status: 'transient_error' };
+      }
+
+      // Only explicit 401/403 means the refresh token itself is missing, expired, or revoked
+      if (res.status === 401 || res.status === 403) {
+        return { status: 'unauthorized' };
+      }
+
+      return { status: 'transient_error' };
+    } catch (err) {
+      console.warn('Silent token rotation transient error:', err);
+      return { status: 'transient_error' };
+    } finally {
+      sharedRefreshPromise = null;
+    }
+  })();
+
+  return sharedRefreshPromise;
+}
+
+function installGlobalFetchInterceptor() {
+  if (typeof window === 'undefined') return;
+
+  const currentFetch = window.fetch as PatchedFetch;
+  const originalFetch = currentFetch.__godownOriginalFetch ?? currentFetch;
+
+  const wrappedFetch: PatchedFetch = async function (
+    input: RequestInfo | URL,
+    init?: RequestInit
+  ): Promise<Response> {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input instanceof Request
+            ? input.url
+            : '';
+
+    const isSameOrigin = url.startsWith('/') || url.startsWith(window.location.origin);
+    const isProtectedApiCall = isSameOrigin && url.includes('/api/') && !url.includes('/api/auth/');
+
+    let retryRequest: Request | null = null;
+    if (isProtectedApiCall && input instanceof Request) {
+      try {
+        retryRequest = input.clone();
+      } catch {
+        retryRequest = null;
+      }
+    }
+
+    const response = await originalFetch.call(window, input, init);
+
+    if (response.status === 401 && isProtectedApiCall) {
+      const refreshResult = await performTokenRefresh();
+      if (refreshResult.status === 'ok') {
+        return originalFetch.call(window, retryRequest ?? input, init);
+      }
+      if (refreshResult.status === 'unauthorized') {
+        if (onSessionInvalidatedHandler) {
+          onSessionInvalidatedHandler();
+        } else {
+          try {
+            localStorage.removeItem('godown_user');
+          } catch {
+            // Ignore storage errors
+          }
+          if (!window.location.pathname.startsWith('/login')) {
+            window.location.replace(`/login?from=${encodeURIComponent(window.location.pathname)}`);
+          }
+        }
+      }
+    }
+
+    return response;
+  };
+
+  wrappedFetch.__godownWrapped = true;
+  wrappedFetch.__godownOriginalFetch = originalFetch;
+  window.fetch = wrappedFetch;
+}
+
+if (typeof window !== 'undefined') {
+  installGlobalFetchInterceptor();
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => {
     if (typeof window !== 'undefined') {
@@ -48,147 +179,152 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return null;
   });
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const isRefreshingRef = useRef<boolean>(false);
-  const refreshPromiseRef = useRef<Promise<boolean> | null>(null);
+  const userRef = useRef<AuthUser | null>(user);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  const invalidateSession = useCallback(() => {
+    setUser(null);
+    try {
+      localStorage.removeItem('godown_user');
+    } catch {
+      // Ignore storage errors
+    }
+    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+      window.location.replace(`/login?from=${encodeURIComponent(window.location.pathname)}`);
+    }
+  }, []);
+
+  // Register interceptor callbacks for live React state sync and safe revocation redirect
+  useEffect(() => {
+    installGlobalFetchInterceptor();
+
+    const handleUserRefreshed = (refreshedUser: AuthUser) => {
+      setUser(refreshedUser);
+    };
+
+    onUserRefreshedHandler = handleUserRefreshed;
+    onSessionInvalidatedHandler = invalidateSession;
+
+    return () => {
+      if (onUserRefreshedHandler === handleUserRefreshed) {
+        onUserRefreshedHandler = null;
+      }
+      if (onSessionInvalidatedHandler === invalidateSession) {
+        onSessionInvalidatedHandler = null;
+      }
+    };
+  }, [invalidateSession]);
 
   // Silently calls /api/auth/refresh to exchange refresh token for new access & rotated refresh token
   const rotateTokens = useCallback(async (): Promise<boolean> => {
-    if (isRefreshingRef.current && refreshPromiseRef.current) {
-      return refreshPromiseRef.current;
+    const result = await performTokenRefresh();
+    if (result.status === 'ok') {
+      setUser(result.user);
+      return true;
     }
-
-    isRefreshingRef.current = true;
-    refreshPromiseRef.current = (async () => {
-      try {
-        const res = await fetch('/api/auth/refresh', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          if (data.success && data.user) {
-            setUser(data.user);
-            localStorage.setItem('godown_user', JSON.stringify(data.user));
-            return true;
-          }
-        }
-        return false;
-      } catch (err) {
-        console.warn('Silent token rotation network warning:', err);
-        return false;
-      } finally {
-        isRefreshingRef.current = false;
-        refreshPromiseRef.current = null;
-      }
-    })();
-
-    return refreshPromiseRef.current;
-  }, []);
+    if (result.status === 'unauthorized') {
+      invalidateSession();
+    }
+    return false;
+  }, [invalidateSession]);
 
   const refreshUser = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/me');
+      const baseFetch = getRawFetch();
+      const res = await baseFetch.call(window, '/api/auth/me', {
+        credentials: 'same-origin',
+      });
+
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.user) {
           setUser(data.user);
-          localStorage.setItem('godown_user', JSON.stringify(data.user));
+          try {
+            localStorage.setItem('godown_user', JSON.stringify(data.user));
+          } catch {
+            // Ignore storage errors
+          }
           return;
         }
       }
 
-      // If access token expired (401), attempt silent token rotation before giving up!
-      if (res.status === 401) {
-        const refreshed = await rotateTokens();
-        if (refreshed) {
+      // If /api/auth/me returned 401/403, try silent refresh token rotation before logging out
+      if (res.status === 401 || res.status === 403) {
+        const refreshResult = await performTokenRefresh();
+        if (refreshResult.status === 'ok') {
+          setUser(refreshResult.user);
           return;
         }
+        if (refreshResult.status === 'unauthorized') {
+          invalidateSession();
+        }
       }
-
-      setUser(null);
-      localStorage.removeItem('godown_user');
-      if (res.status === 401 && typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-        window.location.replace(`/login?from=${encodeURIComponent(window.location.pathname)}`);
-      }
+      // On transient errors (500, 502, 503, network failure), preserve current session cleanly
     } catch (err) {
-      console.error('Failed to load session user:', err);
-      setUser(null);
+      console.warn('Transient error checking session user (keeping active session):', err);
     } finally {
       setIsLoading(false);
     }
-  }, [rotateTokens]);
-
-  // Global window.fetch interceptor: catches any 401 on internal APIs, rotates tokens, and retries request
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-
-    const originalFetch = window.fetch;
-
-    window.fetch = async function (...args) {
-      const [resource] = args;
-      const url = typeof resource === 'string' 
-        ? resource 
-        : resource instanceof Request 
-          ? resource.url 
-          : '';
-
-      const response = await originalFetch.apply(this, args);
-
-      // If an application API returned 401 and it is not an auth endpoint, auto-refresh and retry
-      if (
-        response.status === 401 && 
-        url.includes('/api/') && 
-        !url.includes('/api/auth/')
-      ) {
-        const rotated = await rotateTokens();
-        if (rotated) {
-          // Retry the original request seamlessly with the newly rotated access token!
-          return originalFetch.apply(this, args);
-        } else {
-          setUser(null);
-          localStorage.removeItem('godown_user');
-          if (!window.location.pathname.startsWith('/login')) {
-            window.location.replace(`/login?from=${encodeURIComponent(window.location.pathname)}`);
-          }
-        }
-      }
-
-      return response;
-    };
-
-    return () => {
-      window.fetch = originalFetch;
-    };
-  }, [rotateTokens]);
+  }, [invalidateSession]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       refreshUser();
     }, 0);
 
-    const handleSync = () => {
+    const handleFocus = () => {
       refreshUser();
     };
-    window.addEventListener('focus', handleSync);
-    window.addEventListener('storage', handleSync);
 
-    // Periodic check every 15 seconds to keep user state synced
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        refreshUser();
+      }
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== 'godown_user') return;
+      if (event.newValue === null) {
+        setUser(null);
+        if (!window.location.pathname.startsWith('/login')) {
+          window.location.replace(`/login?from=${encodeURIComponent(window.location.pathname)}`);
+        }
+        return;
+      }
+      try {
+        const syncedUser = JSON.parse(event.newValue) as AuthUser;
+        setUser(syncedUser);
+      } catch {
+        refreshUser();
+      }
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('storage', handleStorage);
+
+    // Periodic check every 30 seconds to keep user state and permissions synced
     const syncInterval = setInterval(() => {
       refreshUser();
-    }, 15000);
+    }, 30000);
 
-    // Proactive token refresh every 20 minutes (before the 30-minute access token expires)
+    // Proactive token refresh every 25 minutes (well before 1-hour access token expires)
     const proactiveRefreshInterval = setInterval(() => {
-      rotateTokens();
-    }, 20 * 60 * 1000);
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login') && userRef.current) {
+        rotateTokens();
+      }
+    }, 25 * 60 * 1000);
 
     return () => {
       clearTimeout(timer);
       clearInterval(syncInterval);
       clearInterval(proactiveRefreshInterval);
-      window.removeEventListener('focus', handleSync);
-      window.removeEventListener('storage', handleSync);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('storage', handleStorage);
     };
   }, [refreshUser, rotateTokens]);
 

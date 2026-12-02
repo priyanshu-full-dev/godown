@@ -71,25 +71,10 @@ export async function POST(req: NextRequest) {
       return response;
     }
 
-    // 5. Enforce Single-Use Refresh Token Rotation (Detect Replay Attacks)
+    // 5. Track refresh token hash non-destructively (avoid false-positive session nukes across concurrent tabs/devices)
     const incomingHash = await hashToken(refreshToken);
-    if (user.currentRefreshTokenHash && user.currentRefreshTokenHash !== incomingHash) {
-      // Replay / Theft detected: Invalidate all sessions immediately!
-      await UserModel.findByIdAndUpdate(user._id, {
-        $inc: { tokenVersion: 1 },
-        $unset: { currentRefreshTokenHash: 1 }
-      });
 
-      console.warn(`[Security Alert] Refresh token reuse detected for user ${user.phone}. All sessions terminated.`);
-      const response = NextResponse.json(
-        { success: false, error: 'Security warning: Refresh token reuse detected. All sessions terminated.' },
-        { status: 401 }
-      );
-      clearAuthCookies(response, req);
-      return response;
-    }
-
-    // 6. Generate NEW 30-minute Access Token & Rotated 7-day Refresh Token
+    // 6. Generate NEW 1-hour Access Token & Sliding 30-day Refresh Token
     const userRole = user.role;
     const resolvedMenus = (Array.isArray(user.allowedMenus) && user.allowedMenus.length > 0)
       ? user.allowedMenus
@@ -121,11 +106,13 @@ export async function POST(req: NextRequest) {
       tokenVersion: user.tokenVersion || 0
     });
 
-    // 7. Store new refresh token hash in MongoDB
+    // 7. Store latest refresh token hash in MongoDB cleanly
     const newRefreshTokenHash = await hashToken(newRefreshToken);
-    await UserModel.findByIdAndUpdate(user._id, {
-      $set: { currentRefreshTokenHash: newRefreshTokenHash }
-    });
+    if (incomingHash !== newRefreshTokenHash) {
+      await UserModel.findByIdAndUpdate(user._id, {
+        $set: { currentRefreshTokenHash: newRefreshTokenHash }
+      });
+    }
 
     const response = NextResponse.json({
       success: true,

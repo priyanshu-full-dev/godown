@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb+srv://prish7com_db_user:TXPSU8Oe9niqqpCS@cluster0.tbinqfi.mongodb.net/godown?retryWrites=true&w=majority';
+const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://godown_user:GodownDb2026Secure99@127.0.0.1:27018/godown?authSource=godown';
 
 interface MongooseCache {
   conn: typeof mongoose | null;

@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { connectToDatabase } from '@/lib/mongodb';
 import { ProductModel, IProduct } from '@/models/Product';
+import { CategoryModel, ICategory } from '@/models/Category';
 import { getCurrentUserFromReq } from '@/lib/auth';
 import { logAuditNotification } from '@/lib/auditNotification';
+import { computeEffectiveProductStock, buildCategoryConfigMap } from '@/lib/productStock';
 
 interface ProductResponse {
   id: string;
@@ -29,12 +31,29 @@ export async function GET() {
   try {
     await connectToDatabase();
 
-    const products = await ProductModel.find({}).sort({ category: 1, name: 1 }).lean<IProduct[]>();
+    const [products, categories] = await Promise.all([
+      ProductModel.find({}).sort({ category: 1, name: 1 }).lean<IProduct[]>(),
+      CategoryModel.find({}).lean<ICategory[]>()
+    ]);
+    const catMap = buildCategoryConfigMap(categories);
 
     const formatted: ProductResponse[] = products.map((doc) => {
       const sizesArray = Array.isArray(doc.sizes) && doc.sizes.length > 0
         ? doc.sizes
         : (doc.size ? doc.size.split(',').map(s => s.trim()).filter(Boolean) : []);
+      const colorsArray = Array.isArray(doc.colors) ? doc.colors : (doc.colors ? [doc.colors] : []);
+      const catConfig = catMap.get((doc.category || '').toLowerCase());
+      const effectiveStock = computeEffectiveProductStock(
+        {
+          colors: colorsArray,
+          sizes: sizesArray,
+          size: doc.size,
+          sizeStocks: doc.sizeStocks || {},
+          colorSizeStocks: doc.colorSizeStocks || {},
+          stock: doc.stock
+        },
+        catConfig
+      );
 
       return {
         id: doc._id ? doc._id.toString() : '',
@@ -48,8 +67,8 @@ export async function GET() {
         colorSizeStocks: doc.colorSizeStocks || {},
         sizePrices: doc.sizePrices || {},
         colorSizePrices: doc.colorSizePrices || {},
-        colors: Array.isArray(doc.colors) ? doc.colors : (doc.colors ? [doc.colors] : []),
-        stock: doc.stock,
+        colors: colorsArray,
+        stock: effectiveStock,
         unit: doc.unit || 'Units',
         minStock: doc.minStock,
         unitPrice: doc.unitPrice,
@@ -120,10 +139,26 @@ export async function POST(req: Request) {
 
     const primarySize = normalizedSizes.length > 0 ? normalizedSizes[0] : (size?.trim() || '');
 
+    const resolvedCategory = category ? category.trim() : 'Boards';
+    const catMap = buildCategoryConfigMap(await CategoryModel.find({}).lean<ICategory[]>());
+    const catConfig = catMap.get(resolvedCategory.toLowerCase());
+
+    const effectiveStock = computeEffectiveProductStock(
+      {
+        colors: normalizedColors,
+        sizes: normalizedSizes,
+        size: primarySize,
+        sizeStocks: sizeStocks || {},
+        colorSizeStocks: colorSizeStocks || {},
+        stock: Number(stock) || 0
+      },
+      catConfig
+    );
+
     const created = await ProductModel.create({
       name: name.trim(),
       code: code.trim().toUpperCase(),
-      category: category ? category.trim() : 'Boards',
+      category: resolvedCategory,
       thickness: thickness?.trim() || '',
       size: primarySize,
       sizes: normalizedSizes,
@@ -132,7 +167,7 @@ export async function POST(req: Request) {
       sizePrices: sizePrices || {},
       colorSizePrices: colorSizePrices || {},
       colors: normalizedColors,
-      stock: Number(stock) || 0,
+      stock: effectiveStock,
       unit: unit?.trim() || 'Units',
       minStock: Number(minStock) || 10,
       unitPrice: Number(unitPrice) || 0,
@@ -295,12 +330,35 @@ export async function PUT(req: Request) {
     if (sizePrices !== undefined) updateFields.sizePrices = sizePrices;
     if (colorSizePrices !== undefined) updateFields.colorSizePrices = colorSizePrices;
     if (normalizedColors !== undefined) updateFields.colors = normalizedColors;
-    if (stock !== undefined) updateFields.stock = Number(stock) || 0;
     if (unit !== undefined) updateFields.unit = unit?.trim() || 'Units';
     if (minStock !== undefined) updateFields.minStock = Number(minStock) || 0;
     if (unitPrice !== undefined) updateFields.unitPrice = Number(unitPrice) || 0;
     if (description !== undefined) updateFields.description = description;
     if (branch !== undefined) updateFields.branch = branch;
+
+    const resolvedCategory = category ? category.trim() : existingProduct.category;
+    const catMap = buildCategoryConfigMap(await CategoryModel.find({}).lean<ICategory[]>());
+    const catConfig = catMap.get((resolvedCategory || '').toLowerCase());
+    const resolvedColors = normalizedColors !== undefined
+      ? normalizedColors
+      : (Array.isArray(existingProduct.colors) ? existingProduct.colors : []);
+    const resolvedSizes = normalizedSizes !== undefined
+      ? normalizedSizes
+      : (Array.isArray(existingProduct.sizes) && existingProduct.sizes.length > 0
+          ? existingProduct.sizes
+          : (existingProduct.size ? existingProduct.size.split(',').map((s: string) => s.trim()).filter(Boolean) : []));
+
+    updateFields.stock = computeEffectiveProductStock(
+      {
+        colors: resolvedColors,
+        sizes: resolvedSizes,
+        size: primarySize !== undefined ? primarySize : existingProduct.size,
+        sizeStocks: sizeStocks !== undefined ? sizeStocks : (existingProduct.sizeStocks || {}),
+        colorSizeStocks: colorSizeStocks !== undefined ? colorSizeStocks : (existingProduct.colorSizeStocks || {}),
+        stock: stock !== undefined ? (Number(stock) || 0) : (existingProduct.stock || 0)
+      },
+      catConfig
+    );
 
     const updated = await ProductModel.findOneAndUpdate(
       query,

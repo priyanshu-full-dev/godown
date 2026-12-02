@@ -5,13 +5,13 @@ import { NextResponse } from 'next/server';
 export const AUTH_COOKIE_NAME = 'auth_token';
 export const REFRESH_COOKIE_NAME = 'refresh_token';
 
-// Access token lifespan: 30 minutes
-export const ACCESS_TOKEN_EXPIRATION_TIME = '30m';
-export const ACCESS_TOKEN_MAX_AGE_SECONDS = 30 * 60; // 1,800 seconds (30 mins)
+// Access token lifespan: 1 hour (auto-refreshed seamlessly in background & on 401)
+export const ACCESS_TOKEN_EXPIRATION_TIME = '1h';
+export const ACCESS_TOKEN_MAX_AGE_SECONDS = 60 * 60; // 3,600 seconds (1 hour)
 
-// Refresh token lifespan: 7 days
-export const REFRESH_TOKEN_EXPIRATION_TIME = '7d';
-export const REFRESH_TOKEN_MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 604,800 seconds (7 days)
+// Refresh token lifespan: 30 days sliding session (only cleared on explicit logout)
+export const REFRESH_TOKEN_EXPIRATION_TIME = '30d';
+export const REFRESH_TOKEN_MAX_AGE_SECONDS = 30 * 24 * 60 * 60; // 2,592,000 seconds (30 days)
 
 // Backward compatibility alias
 export const TOKEN_EXPIRATION_TIME = ACCESS_TOKEN_EXPIRATION_TIME;

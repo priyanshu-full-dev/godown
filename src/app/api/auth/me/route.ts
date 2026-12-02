@@ -2,11 +2,33 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/api-auth';
 import { connectToDatabase } from '@/lib/mongodb';
 import { UserModel, IUser } from '@/models/User';
-import { signAccessToken, setAuthCookie } from '@/lib/auth';
+import {
+  signAccessToken,
+  signRefreshToken,
+  setAuthCookie,
+  setAuthCookies,
+  getRefreshTokenFromReq,
+  verifyToken,
+  hashToken
+} from '@/lib/auth';
 
 export async function GET(req: NextRequest) {
   try {
-    const authUser = await getAuthUser(req);
+    let authUser = await getAuthUser(req);
+    let refreshedViaRefreshCookie = false;
+
+    // If access token expired/missing, inspect valid refresh token seamlessly
+    if (!authUser) {
+      const refreshToken = getRefreshTokenFromReq(req);
+      if (refreshToken) {
+        const verifiedRefresh = await verifyToken(refreshToken);
+        if (verifiedRefresh && verifiedRefresh.tokenType === 'refresh' && verifiedRefresh.userId) {
+          authUser = verifiedRefresh;
+          refreshedViaRefreshCookie = true;
+        }
+      }
+    }
+
     if (!authUser) {
       return NextResponse.json({ success: false, user: null }, { status: 401 });
     }
@@ -14,7 +36,17 @@ export async function GET(req: NextRequest) {
     await connectToDatabase();
     const user = await UserModel.findById(authUser.userId).select('-password').lean<IUser>();
 
-    if (!user || !user.isActive) {
+    if (!user || user.isActive === false) {
+      return NextResponse.json({ success: false, user: null }, { status: 401 });
+    }
+
+    // Verify tokenVersion if session was explicitly revoked
+    if (
+      refreshedViaRefreshCookie &&
+      typeof user.tokenVersion === 'number' &&
+      typeof authUser.tokenVersion === 'number' &&
+      user.tokenVersion !== authUser.tokenVersion
+    ) {
       return NextResponse.json({ success: false, user: null }, { status: 401 });
     }
 
@@ -52,9 +84,28 @@ export async function GET(req: NextRequest) {
       }
     });
 
-    // Keep JWT cookie fresh and synced if permissions or role changed in MongoDB
-    // Preserve the original 8-hour login expiration window
-    if (authUser.exp) {
+    // Issue fresh access & sliding refresh tokens if restored from refresh cookie, or keep active token synced
+    if (refreshedViaRefreshCookie) {
+      const newAccessToken = await signAccessToken({
+        userId: user._id.toString(),
+        phone: user.phone,
+        name: user.name,
+        role: user.role,
+        branch: user.branch || 'Ranchi',
+        allowedMenus: filteredMenus,
+        menuOrder: user.menuOrder || []
+      });
+      const newRefreshToken = await signRefreshToken({
+        userId: user._id.toString(),
+        phone: user.phone,
+        role: user.role,
+        branch: user.branch || 'Ranchi',
+        tokenVersion: user.tokenVersion || 0
+      });
+      const newHash = await hashToken(newRefreshToken);
+      await UserModel.findByIdAndUpdate(user._id, { $set: { currentRefreshTokenHash: newHash } });
+      setAuthCookies(response, newAccessToken, newRefreshToken, req);
+    } else if (authUser.exp) {
       const remainingSeconds = authUser.exp - Math.floor(Date.now() / 1000);
       if (remainingSeconds > 0) {
         const newToken = await signAccessToken({

@@ -33,6 +33,11 @@ import {
 import { Product, CategoryItem } from '../../lib/data';
 import { ChallanRecord } from '../billing/BillingView';
 import { useAuth } from '@/context/AuthContext';
+import {
+  computeEffectiveProductStock,
+  computeSizeStocksFromColorMatrix,
+  buildCategoryConfigMap
+} from '@/lib/productStock';
 
 export interface StagedChallanItem {
   id: string;
@@ -294,35 +299,23 @@ export function getSizeBreakdown(product: Product): Record<string, number> {
     ? product.sizes
     : (product.size ? product.size.split(',').map(s => s.trim()).filter(Boolean) : ['Standard']);
 
+  // When colors and colorSizeStocks exist, derive per-size totals directly from color matrix
+  if (product.colors && product.colors.length > 0 && product.colorSizeStocks && Object.keys(product.colorSizeStocks).length > 0) {
+    return computeSizeStocksFromColorMatrix(product.colors, sizes, product.colorSizeStocks);
+  }
+
   if (product.sizeStocks && Object.keys(product.sizeStocks).length > 0) {
     const res: Record<string, number> = {};
     sizes.forEach(s => {
-      res[s] = product.sizeStocks?.[s] ?? 0;
+      res[s] = Number(product.sizeStocks?.[s]) || 0;
     });
     return res;
   }
 
-  // Auto-distribute total stock deterministically across available sizes
-  const total = product.stock;
-  if (sizes.length === 0) return { Standard: total };
-  if (sizes.length === 1) return { [sizes[0]]: total };
-
-  // Common warehouse stock distribution ratios
-  const ratios = sizes.length === 3 ? [0.45, 0.35, 0.2] : sizes.map(() => 1 / sizes.length);
-  const result: Record<string, number> = {};
-  let allocated = 0;
-
-  sizes.forEach((s, idx) => {
-    if (idx === sizes.length - 1) {
-      result[s] = Math.max(0, total - allocated);
-    } else {
-      const share = Math.round(total * ratios[idx]);
-      result[s] = share;
-      allocated += share;
-    }
-  });
-
-  return result;
+  // Never fabricate size counts from unconfigured legacy stock; default to 0 until stocked
+  const empty: Record<string, number> = {};
+  sizes.forEach(s => { empty[s] = 0; });
+  return empty;
 }
 
 // Helper to get piece counts for each color and each size (Matrix register)
@@ -335,32 +328,11 @@ export function getColorSizeBreakdown(product: Product): Record<string, Record<s
     ? product.colors
     : ['Standard'];
 
-  if (product.colorSizeStocks && Object.keys(product.colorSizeStocks).length > 0) {
-    const res: Record<string, Record<string, number>> = {};
-    colors.forEach(col => {
-      res[col] = {};
-      sizes.forEach(sz => {
-        res[col][sz] = product.colorSizeStocks?.[col]?.[sz] ?? 0;
-      });
-    });
-    return res;
-  }
-
-  // Fallback: If not explicitly set, distribute size pieces among colors
-  const sizeBreakdown = getSizeBreakdown(product);
   const res: Record<string, Record<string, number>> = {};
-
-  colors.forEach((col, cIdx) => {
+  colors.forEach(col => {
     res[col] = {};
     sizes.forEach(sz => {
-      const szTotal = sizeBreakdown[sz] ?? 0;
-      if (colors.length === 1) {
-        res[col][sz] = szTotal;
-      } else {
-        const base = Math.floor(szTotal / colors.length);
-        const remainder = szTotal % colors.length;
-        res[col][sz] = base + (cIdx < remainder ? 1 : 0);
-      }
+      res[col][sz] = Number(product.colorSizeStocks?.[col]?.[sz]) || 0;
     });
   });
 
@@ -528,7 +500,7 @@ export const defaultProductSalesMetric: ProductSalesMetric = {
 };
 
 export default function ProductsView({
-  products,
+  products: rawProducts,
   categories,
   challans,
   initialCategory,
@@ -543,6 +515,22 @@ export default function ProductsView({
   const router = useRouter();
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'super_admin';
+
+  const categoryConfigMap = useMemo(
+    () => buildCategoryConfigMap(categories || []),
+    [categories]
+  );
+
+  // Normalize product stock strictly from actual added variant quantities when colors/sizes are tracked
+  const products = useMemo(
+    () =>
+      rawProducts.map((p) => {
+        const cfg = categoryConfigMap.get((p.category || '').toLowerCase());
+        const effectiveStock = computeEffectiveProductStock(p, cfg);
+        return p.stock === effectiveStock ? p : { ...p, stock: effectiveStock };
+      }),
+    [rawProducts, categoryConfigMap]
+  );
 
   // Navigation: derived from route initialCategory / initialProductId, with internal fallback
   const [internalCategory, setInternalCategory] = useState<string | null>(null);
@@ -1468,7 +1456,18 @@ export default function ProductsView({
       });
     }
 
-    const nextStock = Math.max(0, (Number(selectedProduct.stock) || 0) - removedQty);
+    const catConfig = categoryConfigMap.get((selectedProduct.category || '').toLowerCase());
+    const nextStock = computeEffectiveProductStock(
+      {
+        colors: selectedProduct.colors || [],
+        sizes: updatedSizes,
+        size: updatedSizes[0] || '',
+        sizeStocks: nextSizeStocks,
+        colorSizeStocks: nextColorSizeStocks,
+        stock: Math.max(0, (Number(selectedProduct.stock) || 0) - removedQty)
+      },
+      catConfig
+    );
 
     setRemovingSizeName(szToRemove);
     setQuickSizeError('');
@@ -1669,33 +1668,31 @@ export default function ProductsView({
     const existingColors = selectedProduct.colors || [];
     const updatedColors = existingColors.filter(c => c !== colToRemove);
 
-    const colorMatrix = getColorSizeBreakdown(selectedProduct);
-    const removedMap = colorMatrix[colToRemove] || {};
-    let totalRemoved = 0;
-
-    const nextSizeStocks: Record<string, number> = {
-      ...getSizeBreakdown(selectedProduct),
-      ...(selectedProduct.sizeStocks || {})
-    };
-    Object.entries(removedMap).forEach(([sz, qty]) => {
-      const q = Number(qty) || 0;
-      totalRemoved += q;
-      if (nextSizeStocks[sz] !== undefined) {
-        nextSizeStocks[sz] = Math.max(0, (Number(nextSizeStocks[sz]) || 0) - q);
-      }
-    });
-
     const nextColorSizeStocks: Record<string, Record<string, number>> = {
       ...(selectedProduct.colorSizeStocks || {})
     };
     delete nextColorSizeStocks[colToRemove];
+
+    const productSizes = getExistingSizesSet(selectedProduct).list;
+    const nextSizeStocks = computeSizeStocksFromColorMatrix(updatedColors, productSizes, nextColorSizeStocks);
 
     const nextColorSizePrices: Record<string, Record<string, number>> = {
       ...(selectedProduct.colorSizePrices || {})
     };
     delete nextColorSizePrices[colToRemove];
 
-    const nextStock = Math.max(0, (Number(selectedProduct.stock) || 0) - totalRemoved);
+    const catConfig = categoryConfigMap.get((selectedProduct.category || '').toLowerCase());
+    const nextStock = computeEffectiveProductStock(
+      {
+        colors: updatedColors,
+        sizes: productSizes,
+        size: selectedProduct.size,
+        sizeStocks: nextSizeStocks,
+        colorSizeStocks: nextColorSizeStocks,
+        stock: selectedProduct.stock
+      },
+      catConfig
+    );
 
     setRemovingColorLabel(colToRemove);
     setQuickColorError('');
@@ -1892,11 +1889,6 @@ export default function ProductsView({
       };
     });
 
-    const nextSizeStocks: Record<string, number> = {
-      ...getSizeBreakdown(selectedProduct),
-      ...(selectedProduct.sizeStocks || {})
-    };
-
     const nextSizePrices: Record<string, number> = {
       ...(selectedProduct.sizePrices || {})
     };
@@ -1907,13 +1899,10 @@ export default function ProductsView({
       });
     }
 
-    let addedTotal = 0;
     let firstPositivePrice = 0;
     selectedEntries.forEach(({ col, sz, qty, price }) => {
       nextColorSizeStocks[col] = { ...(nextColorSizeStocks[col] || {}) };
       nextColorSizeStocks[col][sz] = (Number(nextColorSizeStocks[col][sz]) || 0) + qty;
-      nextSizeStocks[sz] = (Number(nextSizeStocks[sz]) || 0) + qty;
-      addedTotal += qty;
 
       if (price > 0) {
         if (firstPositivePrice === 0) firstPositivePrice = price;
@@ -1922,7 +1911,19 @@ export default function ProductsView({
       }
     });
 
-    const nextStock = (Number(selectedProduct.stock) || 0) + addedTotal;
+    const nextSizeStocks = computeSizeStocksFromColorMatrix(existingColors, nextSizes, nextColorSizeStocks);
+    const catConfig = categoryConfigMap.get((selectedProduct.category || '').toLowerCase());
+    const nextStock = computeEffectiveProductStock(
+      {
+        colors: existingColors,
+        sizes: nextSizes,
+        size: nextSizes[0] || selectedProduct.size,
+        sizeStocks: nextSizeStocks,
+        colorSizeStocks: nextColorSizeStocks,
+        stock: selectedProduct.stock
+      },
+      catConfig
+    );
     const nextUnitPrice = (Number(selectedProduct.unitPrice) || 0) > 0
       ? Number(selectedProduct.unitPrice)
       : firstPositivePrice;
@@ -2599,9 +2600,7 @@ export default function ProductsView({
                 </thead>
                 <tbody className="divide-y divide-glass-border/30">
                   {displayedSizesList.map((sz) => {
-                    const szStock = (p.sizeStocks && p.sizeStocks[sz] !== undefined)
-                      ? p.sizeStocks[sz]
-                      : Math.round(p.stock / Math.max(1, productSizes.length));
+                    const szStock = Number(p.sizeStocks?.[sz]) || 0;
                     const szValue = szStock * getSizeRate(p, sz);
                     const szSold = salesInfo?.getSizeSold(sz) ?? 0;
                     const szStatus = salesInfo?.getSizeStatus(sz) ?? 'dead';
@@ -2678,9 +2677,7 @@ export default function ProductsView({
             {/* Mobile Cards for Size-Only Breakdown */}
             <div className="flex flex-col gap-2 md:hidden">
               {displayedSizesList.map((sz) => {
-                const szStock = (p.sizeStocks && p.sizeStocks[sz] !== undefined)
-                  ? p.sizeStocks[sz]
-                  : Math.round(p.stock / Math.max(1, productSizes.length));
+                const szStock = Number(p.sizeStocks?.[sz]) || 0;
                 const szRate = getSizeRate(p, sz);
                 const szValue = szStock * szRate;
                 const szSold = salesInfo?.getSizeSold(sz) ?? 0;
