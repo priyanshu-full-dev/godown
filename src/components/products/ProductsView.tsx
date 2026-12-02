@@ -2179,38 +2179,44 @@ export default function ProductsView({
                 <span className="text-xs font-bold text-text-primary">
                   Size Breakdown ({productSizes.length} {productSizes.length === 1 ? 'Size' : 'Sizes'})
                 </span>
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold border ${deadSizesCount > 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' : 'bg-bg-tertiary text-text-muted border-glass-border'
-                  }`}>
-                  🔴 {deadSizesCount} Dead (0 sold)
-                </span>
-                {slowSizesCount > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-                    🟠 {slowSizesCount} Slow (1-10 sold)
-                  </span>
-                )}
-                {activeSizesCount > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-                    🟢 {activeSizesCount} Active
-                  </span>
+                {isDeadFinderActive && (
+                  <>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold border ${deadSizesCount > 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' : 'bg-bg-tertiary text-text-muted border-glass-border'
+                      }`}>
+                      🔴 {deadSizesCount} Dead (0 sold)
+                    </span>
+                    {slowSizesCount > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                        🟠 {slowSizesCount} Slow (1-10 sold)
+                      </span>
+                    )}
+                    {activeSizesCount > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                        🟢 {activeSizesCount} Active
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
             ) : categoryHasColors ? (
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold border ${deadColorsCount > 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' : 'bg-bg-tertiary text-text-muted border-glass-border'
-                  }`}>
-                  🔴 {deadColorsCount} Dead Shades (0 sold)
-                </span>
-                {slowColorsCount > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-                    🟠 {slowColorsCount} Slow
+              isDeadFinderActive ? (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold border ${deadColorsCount > 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30' : 'bg-bg-tertiary text-text-muted border-glass-border'
+                    }`}>
+                    🔴 {deadColorsCount} Dead Shades (0 sold)
                   </span>
-                )}
-                {activeColorsCount > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
-                    🟢 {activeColorsCount} Active
-                  </span>
-                )}
-              </div>
+                  {slowColorsCount > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                      🟠 {slowColorsCount} Slow
+                    </span>
+                  )}
+                  {activeColorsCount > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[0.62rem] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                      🟢 {activeColorsCount} Active
+                    </span>
+                  )}
+                </div>
+              ) : null
             ) : (
               <div className="text-[0.68rem] font-semibold text-text-muted">
                 Stock Level Adjuster
@@ -2257,20 +2263,21 @@ export default function ProductsView({
                                 ₹{szRate.toLocaleString('en-IN')}
                               </span>
                             )}
-                            <span className={`text-[0.58rem] font-mono font-semibold px-1 py-0.2 rounded mt-0.5 ${szSold === 0
-                              ? 'text-rose-500 bg-rose-500/10'
-                              : szSold <= 10
-                                ? 'text-amber-500 bg-amber-500/10'
-                                : 'text-emerald-500 bg-emerald-500/10'
-                              }`}>
-                              {szSold} sold
-                            </span>
+                            {isDeadFinderActive && (
+                              <span className={`text-[0.58rem] font-mono font-semibold px-1 py-0.2 rounded mt-0.5 ${szSold === 0
+                                ? 'text-rose-500 bg-rose-500/10'
+                                : szSold <= 10
+                                  ? 'text-amber-500 bg-amber-500/10'
+                                  : 'text-emerald-500 bg-emerald-500/10'
+                                }`}>
+                                {szSold} sold
+                              </span>
+                            )}
                           </div>
                         </th>
                       );
                     })}
                     <th className="py-2.5 px-3 text-right min-w-[80px]">Available ({unitLabel})</th>
-                    <th className="py-2.5 px-3 text-center min-w-[90px]">Dispatched / Sold</th>
                     <th className="py-2.5 px-3 text-right min-w-[80px]">Value (₹)</th>
                     <th className="py-2.5 px-3 text-right min-w-[90px]">Challan</th>
                   </tr>
@@ -2278,7 +2285,7 @@ export default function ProductsView({
                 <tbody className="divide-y divide-glass-border/30">
                   {displayedColors.length === 0 ? (
                     <tr>
-                      <td colSpan={activeSizes.length + 5} className="py-6 text-center text-text-muted text-xs">
+                      <td colSpan={activeSizes.length + 4} className="py-6 text-center text-text-muted text-xs">
                         {colorFilterTerm ? (
                           <span>No product matching &quot;{colorFilterTerm}&quot; found</span>
                         ) : (
@@ -2315,19 +2322,15 @@ export default function ProductsView({
                             0
                           )
                         : totalPiecesForColor * getVariantRate(p, colName);
-                      const colSold = salesInfo?.getColorSold(colName) ?? 0;
-                      const colStatus = salesInfo?.getColorStatus(colName) ?? 'dead';
+                      const isLowOrOutStock =
+                        totalPiecesForColor === 0 ||
+                        (productColors.length <= 1 && p.minStock > 0 && totalPiecesForColor <= p.minStock);
 
                       return (
                         <tr
                           key={colName}
                           onClick={(e) => e.stopPropagation()}
-                          className={`transition-colors ${colStatus === 'dead'
-                            ? 'bg-rose-500/5 hover:bg-rose-500/10 border-l-4 border-l-rose-500'
-                            : colStatus === 'slow'
-                              ? 'bg-amber-500/5 hover:bg-amber-500/10 border-l-4 border-l-amber-500'
-                              : 'hover:bg-bg-secondary/50 border-l-4 border-l-emerald-500/30'
-                            }`}
+                          className="transition-colors hover:bg-bg-secondary/50"
                         >
                           <td className="py-2.5 px-3">
                             <div className="flex items-center gap-2.5">
@@ -2361,7 +2364,7 @@ export default function ProductsView({
                                     }`}>
                                     {qty}
                                   </span>
-                                  {szCellSold > 0 && (
+                                  {isDeadFinderActive && szCellSold > 0 && (
                                     <span className="text-[0.55rem] font-mono text-emerald-500 font-semibold">
                                       ({szCellSold} sold)
                                     </span>
@@ -2372,22 +2375,11 @@ export default function ProductsView({
                           })}
 
                           <td className="py-2 px-3 text-right">
-                            <span className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-xs font-bold font-mono border ${totalPiecesForColor > 0
-                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20'
-                              : 'bg-rose-500/15 text-rose-400 border-rose-500/20'
+                            <span className={`inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded-full text-xs font-bold font-mono border ${isLowOrOutStock
+                              ? 'bg-rose-500/15 text-rose-400 border-rose-500/20'
+                              : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20'
                               }`}>
                               {totalPiecesForColor}
-                            </span>
-                          </td>
-
-                          <td className="py-2 px-3 text-center">
-                            <span className={`font-mono font-bold text-xs ${colSold === 0
-                              ? 'text-rose-500'
-                              : colSold <= 10
-                                ? 'text-amber-500'
-                                : 'text-emerald-500'
-                              }`}>
-                              {colSold} Sold
                             </span>
                           </td>
 
@@ -2436,7 +2428,9 @@ export default function ProductsView({
                       return (
                         <td key={sz} className="py-2.5 px-2 text-center font-mono text-xs">
                           <span className="text-blue-400 block">{szTotal} {unitLabel}</span>
-                          <span className="text-[0.6rem] text-text-muted font-normal">({szSold} sold)</span>
+                          {isDeadFinderActive && (
+                            <span className="text-[0.6rem] text-text-muted font-normal">({szSold} sold)</span>
+                          )}
                         </td>
                       );
                     })}
@@ -2444,9 +2438,6 @@ export default function ProductsView({
                       {(isDedicatedPage && (selectedDetailSize !== 'ALL' || colorFilterTerm))
                         ? `${activeTotalPieces} ${unitLabel}`
                         : `${p.stock} ${unitLabel}`}
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-mono text-blue-400 text-xs">
-                      {salesInfo?.totalSold ?? 0} Sold
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
                       ₹{((isDedicatedPage && (selectedDetailSize !== 'ALL' || colorFilterTerm))
@@ -2496,7 +2487,9 @@ export default function ProductsView({
                   const colorValuation = activeSizes.length > 0
                     ? activeSizes.reduce((sum, sz) => sum + (colStocks[sz] ?? 0) * getVariantRate(p, colName, sz), 0)
                     : totalPiecesForColor * getVariantRate(p, colName);
-                  const colSold = salesInfo?.getColorSold(colName) ?? 0;
+                  const isLowOrOutStock =
+                    totalPiecesForColor === 0 ||
+                    (productColors.length <= 1 && p.minStock > 0 && totalPiecesForColor <= p.minStock);
 
                   return (
                     <div
@@ -2522,9 +2515,9 @@ export default function ProductsView({
 
                         <div className="flex items-center gap-2 shrink-0">
                           <span className={`px-2 py-0.5 rounded-full text-[0.68rem] font-bold font-mono border ${
-                            totalPiecesForColor > 0
-                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20'
-                              : 'bg-rose-500/15 text-rose-400 border-rose-500/20'
+                            isLowOrOutStock
+                              ? 'bg-rose-500/15 text-rose-400 border-rose-500/20'
+                              : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20'
                           }`}>
                             {totalPiecesForColor} {unitLabel}
                           </span>
@@ -2554,9 +2547,6 @@ export default function ProductsView({
 
                       <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-glass-border/40 text-[0.68rem]">
                         <div className="flex items-center gap-2.5 font-mono">
-                          <span className={colSold > 0 ? 'text-emerald-500 font-semibold' : 'text-rose-500 font-semibold'}>
-                            {colSold} Sold
-                          </span>
                           <span className="text-text-secondary font-semibold">
                             ₹{colorValuation.toLocaleString('en-IN')}
                           </span>
@@ -2593,7 +2583,6 @@ export default function ProductsView({
                   <tr className="bg-bg-secondary/90 border-b border-glass-border/60 text-[0.65rem] font-semibold text-text-muted uppercase">
                     <th className="py-2.5 px-3 min-w-[130px]">Size / Dimension</th>
                     <th className="py-2.5 px-3 text-center min-w-[110px]">Available Stock ({unitLabel})</th>
-                    <th className="py-2.5 px-3 text-center min-w-[110px]">Dispatched / Sold</th>
                     <th className="py-2.5 px-3 text-right min-w-[90px]">Value (₹)</th>
                     <th className="py-2.5 px-3 text-right min-w-[90px]">Challan</th>
                   </tr>
@@ -2602,18 +2591,14 @@ export default function ProductsView({
                   {displayedSizesList.map((sz) => {
                     const szStock = Number(p.sizeStocks?.[sz]) || 0;
                     const szValue = szStock * getSizeRate(p, sz);
-                    const szSold = salesInfo?.getSizeSold(sz) ?? 0;
-                    const szStatus = salesInfo?.getSizeStatus(sz) ?? 'dead';
+                    const isSizeLowOrOut =
+                      szStock === 0 ||
+                      (displayedSizesList.length <= 1 && p.minStock > 0 && szStock <= p.minStock);
 
                     return (
                       <tr
                         key={sz}
-                        className={`transition-colors ${szStatus === 'dead'
-                          ? 'bg-rose-500/5 hover:bg-rose-500/10 border-l-4 border-l-rose-500'
-                          : szStatus === 'slow'
-                            ? 'bg-amber-500/5 hover:bg-amber-500/10 border-l-4 border-l-amber-500'
-                            : 'hover:bg-bg-tertiary/40 border-l-4 border-l-emerald-500/30'
-                          }`}
+                        className="transition-colors hover:bg-bg-tertiary/40"
                       >
                         <td className="py-2.5 px-3 font-mono font-bold text-text-primary text-xs">
                           <div className="flex items-center gap-1.5">
@@ -2621,18 +2606,11 @@ export default function ProductsView({
                           </div>
                         </td>
                         <td className="py-2.5 px-3 text-center">
-                          <span className={`font-mono font-bold text-xs ${szStock === 0 ? 'text-text-muted/40 font-normal' : 'text-text-primary'}`}>
-                            {szStock} {unitLabel}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span className={`font-mono font-bold text-xs ${szSold === 0
-                            ? 'text-rose-500'
-                            : szSold <= 10
-                              ? 'text-amber-500'
-                              : 'text-emerald-500'
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full font-mono font-bold text-xs border ${isSizeLowOrOut
+                            ? 'bg-rose-500/15 text-rose-400 border-rose-500/20'
+                            : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20'
                             }`}>
-                            {szSold} {unitLabel} Sold
+                            {szStock} {unitLabel}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono font-semibold text-text-secondary text-xs">
@@ -2662,9 +2640,6 @@ export default function ProductsView({
                     <td className="py-2.5 px-3 text-center font-mono text-emerald-400 text-xs">
                       {p.stock} {unitLabel}
                     </td>
-                    <td className="py-2.5 px-3 text-center font-mono text-blue-400 text-xs">
-                      {salesInfo?.totalSold ?? 0} {unitLabel} Sold
-                    </td>
                     <td className="py-2.5 px-3 text-right font-mono text-emerald-400 text-xs">
                       ₹{getProductTotalValuation(p).toLocaleString('en-IN')}
                     </td>
@@ -2680,7 +2655,9 @@ export default function ProductsView({
                 const szStock = Number(p.sizeStocks?.[sz]) || 0;
                 const szRate = getSizeRate(p, sz);
                 const szValue = szStock * szRate;
-                const szSold = salesInfo?.getSizeSold(sz) ?? 0;
+                const isSizeLowOrOut =
+                  szStock === 0 ||
+                  (displayedSizesList.length <= 1 && p.minStock > 0 && szStock <= p.minStock);
 
                 return (
                   <div
@@ -2690,18 +2667,15 @@ export default function ProductsView({
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono font-bold text-xs text-blue-400">{sz}</span>
                       <span className={`px-2 py-0.5 rounded-full text-[0.68rem] font-bold font-mono border ${
-                        szStock > 0
-                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20'
-                          : 'bg-rose-500/15 text-rose-400 border-rose-500/20'
+                        isSizeLowOrOut
+                          ? 'bg-rose-500/15 text-rose-400 border-rose-500/20'
+                          : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/20'
                       }`}>
                         {szStock} {unitLabel}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-glass-border/40 text-[0.68rem]">
                       <div className="flex items-center gap-2.5 font-mono">
-                        <span className={szSold > 0 ? 'text-emerald-500 font-semibold' : 'text-rose-500 font-semibold'}>
-                          {szSold} Sold
-                        </span>
                         <span className="text-text-secondary font-semibold">
                           ₹{szValue.toLocaleString('en-IN')}
                         </span>
