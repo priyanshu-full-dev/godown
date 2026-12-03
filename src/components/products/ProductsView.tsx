@@ -272,7 +272,7 @@ export function parseColorAndCode(rawColor: string): { name: string; code: strin
   return { name: str, code: '', displayName: str };
 }
 
-function getColorStyle(colorName: string): { backgroundColor: string; className: string } {
+export function getColorStyle(colorName: string): { backgroundColor: string; className: string } {
   const { name } = parseColorAndCode(colorName);
   const normalized = (name || colorName).toLowerCase().trim();
   if (normalized.startsWith('#')) {
@@ -1026,7 +1026,7 @@ export default function ProductsView({
   const handleProceedToChallan = () => {
     if (stagedChallanItems.length === 0) return;
     localStorage.setItem('godown_staged_challan_items', JSON.stringify(stagedChallanItems));
-    router.push('/billing');
+    router.push('/billing/new');
   };
 
   // Group products by category

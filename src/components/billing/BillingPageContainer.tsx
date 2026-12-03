@@ -7,7 +7,11 @@ import { PartyRecord } from '@/components/parties/PartiesView';
 import { SalesPersonItem } from '@/components/sales-persons/SalesPersonsView';
 import { Product } from '@/lib/data';
 
-function BillingContent() {
+interface BillingPageContainerProps {
+  initialMode?: 'list' | 'create';
+}
+
+function BillingContent({ initialMode = 'list' }: BillingPageContainerProps) {
   const searchParams = useSearchParams();
   const preselectedPartyName = searchParams.get('partyName') || '';
 
@@ -15,7 +19,7 @@ function BillingContent() {
   const [products, setProducts] = useState<Product[]>([]);
   const [parties, setParties] = useState<PartyRecord[]>([]);
   const [salesPersons, setSalesPersons] = useState<SalesPersonItem[]>([]);
-  const [nextChallanNo, setNextChallanNo] = useState<string>('1');
+  const [nextChallanNo, setNextChallanNo] = useState<string>('101');
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   useEffect(() => {
@@ -93,11 +97,12 @@ function BillingContent() {
       salesPersons={salesPersons}
       nextChallanNo={nextChallanNo}
       preselectedPartyName={preselectedPartyName}
+      initialMode={initialMode}
     />
   );
 }
 
-export default function BillingPageContainer() {
+export default function BillingPageContainer({ initialMode = 'list' }: BillingPageContainerProps = {}) {
   return (
     <Suspense
       fallback={
@@ -107,7 +112,7 @@ export default function BillingPageContainer() {
         </div>
       }
     >
-      <BillingContent />
+      <BillingContent initialMode={initialMode} />
     </Suspense>
   );
 }

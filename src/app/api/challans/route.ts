@@ -7,6 +7,23 @@ import { getCurrentUserFromReq } from '@/lib/auth';
 import { logAuditNotification } from '@/lib/auditNotification';
 import { applyChallanVariantDelta, buildCategoryConfigMap } from '@/lib/productStock';
 
+const STARTING_CHALLAN_NUMBER = 101;
+
+async function getNextChallanNumber(): Promise<string> {
+  const existing = await ChallanModel.find({}, { challanNo: 1 }).lean<Pick<IChallan, 'challanNo'>[]>();
+  let maxNo = STARTING_CHALLAN_NUMBER - 1;
+  for (const doc of existing) {
+    const trimmed = (doc.challanNo || '').trim();
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = parseInt(trimmed, 10);
+      if (parsed > maxNo) {
+        maxNo = parsed;
+      }
+    }
+  }
+  return String(maxNo + 1);
+}
+
 export async function GET(req: NextRequest) {
   try {
     await connectToDatabase();
@@ -34,15 +51,8 @@ export async function GET(req: NextRequest) {
       .sort({ createdAt: -1 })
       .lean<IChallan[]>();
 
-    // Calculate next suggested Challan Number (e.g. 47 if last was 46)
-    let nextNo = 1;
-    const latest = await ChallanModel.findOne().sort({ createdAt: -1 }).lean<IChallan>();
-    if (latest && latest.challanNo) {
-      const match = latest.challanNo.match(/\d+/);
-      if (match) {
-        nextNo = parseInt(match[0], 10) + 1;
-      }
-    }
+    // Calculate next sequential Challan Number starting from 101
+    const nextChallanNo = await getNextChallanNumber();
 
     const formatted = challans.map((doc) => ({
       id: doc._id.toString(),
@@ -70,7 +80,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       data: formatted,
-      nextChallanNo: String(nextNo)
+      nextChallanNo
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Database error';
@@ -85,7 +95,6 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const {
-      challanNo,
       date,
       partyName,
       dispatchPerson,
@@ -126,9 +135,12 @@ export async function POST(req: NextRequest) {
     const totalPieces = items.reduce((sum: number, it: RawItem) => sum + (Number(it.pc) || 0), 0);
     const computedTotalAmount = totalAmount || items.reduce((sum: number, it: RawItem) => sum + (Number(it.amount) || (Number(it.rate) * Number(it.pc)) || 0), 0);
 
+    // Assign sequential fixed Challan Number starting at 101
+    const assignedChallanNo = await getNextChallanNumber();
+
     // Save Challan
     const newChallan = await ChallanModel.create({
-      challanNo: challanNo || `CH-${Date.now().toString().slice(-4)}`,
+      challanNo: assignedChallanNo,
       date: date || new Date().toISOString().split('T')[0],
       partyName: partyName.trim(),
       dispatchPerson: (dispatchPerson || '').trim(),

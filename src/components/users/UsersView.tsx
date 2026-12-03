@@ -767,7 +767,7 @@ export default function UsersView({
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="py-2 px-4 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer"
+                className="py-2 px-4 rounded-xl text-xs font-semibold text-text-secondary hover:text-text-primary bg-bg-tertiary hover:bg-glass-bg-hover border border-glass-border cursor-pointer transition-colors"
               >
                 Cancel
               </button>

@@ -177,7 +177,7 @@ export default function PartiesView({
     setFormPartyName('');
     setFormMobileNo('');
     setFormDispatchPerson(user?.name || '');
-    setFormSalesPerson(salesPersonsList[0]?.name || '');
+    setFormSalesPerson('');
     setFormVehicleNo('');
     setFormFreight('');
     setFormDelivery('');
@@ -519,7 +519,7 @@ export default function PartiesView({
                   onChange={(e) => setFormSalesPerson(e.target.value)}
                   className="glass-input text-xs font-medium py-2 rounded-xl bg-bg-secondary cursor-pointer"
                 >
-                  <option value="">-- Select Sales Person --</option>
+                  <option value="">-- None (Ask at Challan time) --</option>
                   {salesPersonsList.map(sp => (
                     <option key={sp.id} value={sp.name}>
                       {sp.name} ({sp.branch || 'Ranchi'})
@@ -594,7 +594,7 @@ export default function PartiesView({
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="py-2 px-4 rounded-xl text-xs font-semibold text-text-muted hover:text-text-primary hover:bg-white/5 cursor-pointer transition-colors"
+                className="py-2 px-4 rounded-xl text-xs font-semibold text-text-secondary hover:text-text-primary bg-bg-tertiary hover:bg-glass-bg-hover border border-glass-border cursor-pointer transition-colors"
               >
                 Cancel
               </button>

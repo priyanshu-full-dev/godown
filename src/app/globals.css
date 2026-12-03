@@ -4,6 +4,7 @@
 
 /* 1. Theme: Midnight Dark (Default) */
 :root, html[data-theme='dark'] {
+  color-scheme: dark;
   --bg-primary: #0a0d14;
   --bg-secondary: #111827;
   --bg-tertiary: #1e293b;
@@ -22,6 +23,7 @@
 
 /* 2. Theme: Classic Light */
 html[data-theme='light'] {
+  color-scheme: light;
   --bg-primary: #f8fafc;
   --bg-secondary: #ffffff;
   --bg-tertiary: #f1f5f9;
@@ -40,6 +42,7 @@ html[data-theme='light'] {
 
 /* 3. Theme: Emerald Sage (Mint Light) */
 html[data-theme='emerald'] {
+  color-scheme: light;
   --bg-primary: #f4f8f5;
   --bg-secondary: #ffffff;
   --bg-tertiary: #e9f3ec;
@@ -58,6 +61,7 @@ html[data-theme='emerald'] {
 
 /* 4. Theme: Royal Violet (Deep Purple Dark) */
 html[data-theme='violet'] {
+  color-scheme: dark;
   --bg-primary: #0c0919;
   --bg-secondary: #15102a;
   --bg-tertiary: #221a42;
@@ -171,6 +175,32 @@ html[data-theme='violet'] .glass-input {
   color: #faf5ff;
 }
 
+/* Keep native <select> controls and opened dropdown option menus solid opaque (never translucent) */
+select.glass-input,
+select.glass-input option,
+select.glass-input optgroup {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+html[data-theme='light'] select.glass-input,
+html[data-theme='light'] select.glass-input option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+html[data-theme='emerald'] select.glass-input,
+html[data-theme='emerald'] select.glass-input option {
+  background-color: #ffffff;
+  color: #0f291e;
+}
+
+html[data-theme='violet'] select.glass-input,
+html[data-theme='violet'] select.glass-input option {
+  background-color: #15102a;
+  color: #faf5ff;
+}
+
 .glass-input:focus {
   border-color: #3b82f6;
 }
@@ -251,6 +281,19 @@ html[data-theme='violet'] .glass-button:hover {
 
 .glass-button.primary:hover {
   background: #1d4ed8;
+}
+
+@layer components {
+  .btn-primary {
+    background-color: #2563eb;
+    border: 1px solid #1d4ed8;
+    color: #ffffff;
+    transition: background-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: #1d4ed8;
+  }
 }
 
 .text-gradient-cyan-purple {
