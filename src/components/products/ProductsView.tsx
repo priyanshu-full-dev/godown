@@ -1613,7 +1613,6 @@ export default function ProductsView({
     const formattedTarget = formatColorWithCode(targetName, targetCode).toLowerCase();
     return (
       existingRaw.trim().toLowerCase() === formattedTarget ||
-      (tCode !== '' && exCode === tCode) ||
       (exName === tName && exCode === tCode)
     );
   };
@@ -1640,12 +1639,12 @@ export default function ProductsView({
 
     const existingColors = selectedProduct.colors || [];
     if (existingColors.some(c => isSameColorEntry(c, cleanName, cleanCode))) {
-      setQuickColorError(`Color "${cleanName} (${cleanCode})" or code "${cleanCode}" already exists in ${selectedProduct.name}.`);
+      setQuickColorError('This color already exists.');
       return;
     }
 
-    if (quickNewColors.some(c => c.code.toUpperCase() === cleanCode || c.name.toLowerCase() === cleanName.toLowerCase())) {
-      setQuickColorError(`"${cleanName} (${cleanCode})" is already in the list below.`);
+    if (quickNewColors.some(c => c.code.toUpperCase() === cleanCode && c.name.toLowerCase() === cleanName.toLowerCase())) {
+      setQuickColorError('This color already exists.');
       return;
     }
 
@@ -1734,12 +1733,14 @@ export default function ProductsView({
         return;
       }
       if (existingColors.some(c => isSameColorEntry(c, pendingName, pendingCode))) {
-        setQuickColorError(`Color "${pendingName} (${pendingCode})" or code "${pendingCode}" already exists in ${selectedProduct.name}.`);
+        setQuickColorError('This color already exists.');
         return;
       }
-      if (!toAdd.some(c => c.code.toUpperCase() === pendingCode || c.name.toLowerCase() === pendingName.toLowerCase())) {
-        toAdd.push({ code: pendingCode, name: pendingName, label: formatColorWithCode(pendingName, pendingCode) });
+      if (toAdd.some(c => c.code.toUpperCase() === pendingCode && c.name.toLowerCase() === pendingName.toLowerCase())) {
+        setQuickColorError('This color already exists.');
+        return;
       }
+      toAdd.push({ code: pendingCode, name: pendingName, label: formatColorWithCode(pendingName, pendingCode) });
     }
 
     if (toAdd.length === 0) {
@@ -5143,6 +5144,21 @@ export default function ProductsView({
                   </button>
                 </div>
               </div>
+
+              {/* Live duplicate hint if both Color Code and Color Name already exist */}
+              {(() => {
+                const pCode = quickNewColorCode.trim().toUpperCase();
+                const pName = quickNewColorName.trim();
+                if (!pCode || !pName) return null;
+                const isDupExisting = (selectedProduct.colors || []).some(c => isSameColorEntry(c, pName, pCode));
+                const isDupQueued = quickNewColors.some(c => c.code.toUpperCase() === pCode && c.name.toLowerCase() === pName.toLowerCase());
+                if (quickColorError || (!isDupExisting && !isDupQueued)) return null;
+                return (
+                  <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 font-medium text-xs">
+                    This color already exists.
+                  </div>
+                );
+              })()}
 
               {/* Queued Batch Colors List */}
               {quickNewColors.length > 0 && (
